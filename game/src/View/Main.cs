@@ -141,9 +141,12 @@ public partial class Main : Node
         box.AddChild(_status);
         box.AddChild(UiTheme.Label(
             "Hosting opens port 24680 so friends can join. Solo games pause; multiplayer never does.\n" +
-            "WASD / left stick: fly   ·   Mouse / right stick: aim   ·   LMB / RT: fire   ·   Shift / LB: boost\n" +
-            "E / A: dock or jump   ·   M / Back: galaxy map   ·   Esc / Start: menu   ·   Wheel / D-pad: zoom",
+            "W/S or triggers: throttle (held)   ·   X / L3: stop   ·   A/D or left stick: strafe   ·   Mouse / right stick: aim\n" +
+            "LMB / RB: fire   ·   Shift / A: boost   ·   E / B: dock or jump   ·   M / Back: map   ·   Esc / Start: menu   ·   Wheel / D-pad: zoom",
             13, UiTheme.Dim, HorizontalAlignment.Center));
+        var credit = UiTheme.Anchor(UiTheme.Label("Music by Scott Buckley (www.scottbuckley.com.au), CC-BY 4.0   ·   Sound effects by Kenney and RubberDuck, CC0",
+            12, UiTheme.Dim, HorizontalAlignment.Center), 0.5f, 1f, -500, -30, 1000, 20);
+        _menu.AddChild(credit);
         RefreshContinue();
     }
 

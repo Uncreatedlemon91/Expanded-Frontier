@@ -1,18 +1,24 @@
 # Credits
 
-## Music — Tanner Helland (CC-BY 4.0, attribution required)
+## Music — Scott Buckley (CC-BY 4.0, attribution required)
 
-Music by **Tanner Helland**: <https://github.com/tannerhelland/free-music>
+Music by **Scott Buckley**: <https://www.scottbuckley.com.au>
 Licensed under the [Creative Commons Attribution 4.0 License](https://creativecommons.org/licenses/by/4.0/).
-Files were renamed and otherwise left unchanged.
+Copies were taken from the CC-BY music list of the Open Historia scenario hub
+(<https://github.com/Open-Historia/Open-historia-scenarios/blob/music-index/MUSIC.md>), checked against its SHA-256 sums.
+Except where noted, the hub re-encoded the tracks at a lower bitrate. This project only renamed the files.
 
-| File in `game/assets/audio/music/` | Original track |
+| File in `game/assets/audio/music/` | Credit |
 |---|---|
-| `menu_destiny.ogg` | "Destiny" |
-| `explore_daybreak.ogg` | "Daybreak" |
-| `explore_familiar_roads.ogg` | "Familiar Roads" |
-| `combat_defiance.ogg` | "Defiance" |
-| `combat_retribution.ogg` | "Retribution" |
+| `menu_starfire.mp3` | 'Starfire' by Scott Buckley - released under CC-BY 4.0. www.scottbuckley.com.au |
+| `explore_aphelion.mp3` | 'Aphelion' by Scott Buckley - released under CC-BY 4.0. www.scottbuckley.com.au |
+| `explore_eclipse.mp3` | 'Eclipse' by Scott Buckley - released under CC-BY 4.0. www.scottbuckley.com.au |
+| `explore_the_vision.mp3` | 'The Vision' by Scott Buckley - released under CC-BY 4.0. www.scottbuckley.com.au |
+| `explore_chronicle.mp3` | 'Chronicle' by Scott Buckley - released under CC-BY 4.0. www.scottbuckley.com.au |
+| `combat_pursuit.mp3` | 'Pursuit' by Scott Buckley - released under CC-BY 4.0. www.scottbuckley.com.au |
+| `combat_juggernaut.mp3` | 'Juggernaut' by Scott Buckley - released under CC-BY 4.0. www.scottbuckley.com.au |
+| `combat_uprising.mp3` | 'Uprising' by Scott Buckley - released under CC-BY 4.0. www.scottbuckley.com.au |
+| `combat_ambush.mp3` | 'Ambush' by Scott Buckley - released under CC-BY 4.0. www.scottbuckley.com.au (original bitrate) |
 
 ## Sound effects (CC0 1.0, public domain; no attribution required, credited anyway)
 

@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Collections.Generic;
 using Godot;
 
@@ -5,16 +6,18 @@ namespace ExpandedFrontier.View;
 
 public enum MusicMood { None, Menu, Explore, Combat }
 
-/// <summary>Orchestral music by mood with crossfades (GDD §14.1), plus pooled positional and UI sound effects.</summary>
+/// <summary>Cinematic orchestral music by mood with crossfades (GDD §14.1), plus pooled positional and UI sound effects.</summary>
 public partial class AudioManager : Node
 {
     public static AudioManager Instance { get; private set; }
 
-    static readonly Dictionary<MusicMood, string[]> Tracks = new()
+    // Music by Scott Buckley (CC-BY 4.0, see CREDITS.md). Each track starts, and loops back, at `Start` seconds,
+    // so combat cues skip their quiet intros and hit at once.
+    static readonly Dictionary<MusicMood, (string Name, float Start)[]> Tracks = new()
     {
-        [MusicMood.Menu] = new[] { "menu_destiny" },
-        [MusicMood.Explore] = new[] { "explore_daybreak", "explore_familiar_roads" },
-        [MusicMood.Combat] = new[] { "combat_defiance", "combat_retribution" },
+        [MusicMood.Menu] = new[] { ("menu_starfire", 0f) },
+        [MusicMood.Explore] = new[] { ("explore_aphelion", 0f), ("explore_eclipse", 0f), ("explore_the_vision", 0f), ("explore_chronicle", 55f) },
+        [MusicMood.Combat] = new[] { ("combat_pursuit", 5f), ("combat_juggernaut", 20f), ("combat_uprising", 90f), ("combat_ambush", 120f) },
     };
 
     readonly Dictionary<string, AudioStream> _streams = new();
@@ -22,7 +25,11 @@ public partial class AudioManager : Node
     readonly List<AudioStreamPlayer3D> _pool3D = new();
     readonly List<AudioStreamPlayer> _pool2D = new();
     AudioStreamPlayer _musicA, _musicB, _engine;
-    int _next3D, _next2D, _trackIndex;
+    int _next3D, _next2D;
+    readonly Dictionary<MusicMood, int> _trackIndex = new();
+    (MusicMood Mood, string Track) _current;
+    string _exploreTrack;
+    float _exploreResume;
     MusicMood _mood = MusicMood.None;
     double _clock, _moodHold;
     public float MusicVolumeDb = -8f;
@@ -43,13 +50,24 @@ public partial class AudioManager : Node
         for (int i = 0; i < 8; i++) { var p = new AudioStreamPlayer(); AddChild(p); _pool2D.Add(p); }
     }
 
-    AudioStream Load(string name, bool loop = false, bool music = false)
+    AudioStream Load(string name, bool loop = false)
     {
-        string key = (music ? "m:" : "s:") + name;
+        string key = "s:" + name;
         if (_streams.TryGetValue(key, out var s)) return s;
-        var path = music ? $"res://assets/audio/music/{name}.ogg" : $"res://assets/audio/sfx/{name}.ogg";
+        var path = $"res://assets/audio/sfx/{name}.ogg";
         var stream = GD.Load<AudioStream>(path);
         if (stream is AudioStreamOggVorbis ogg) { ogg = (AudioStreamOggVorbis)ogg.Duplicate(); ogg.Loop = loop; stream = ogg; }
+        _streams[key] = stream;
+        return stream;
+    }
+
+    AudioStream LoadMusic(string name, float loopFrom)
+    {
+        string key = "m:" + name;
+        if (_streams.TryGetValue(key, out var s)) return s;
+        var stream = (AudioStreamMP3)GD.Load<AudioStreamMP3>($"res://assets/audio/music/{name}.mp3").Duplicate();
+        stream.Loop = true;
+        stream.LoopOffset = loopFrom;
         _streams[key] = stream;
         return stream;
     }
@@ -62,12 +80,39 @@ public partial class AudioManager : Node
         _mood = mood;
         _moodHold = mood == MusicMood.Combat ? 8 : 0;
         if (mood == MusicMood.None) return;
+        // Remember where the outgoing exploration track was, so it picks up again after a fight.
+        if (_current.Mood == MusicMood.Explore && _musicA.Playing) _exploreResume = _musicA.GetPlaybackPosition();
+
         var list = Tracks[mood];
-        var track = list[_trackIndex++ % list.Length];
+        string track; float start, from;
+        if (mood == MusicMood.Explore && _exploreTrack != null)
+        {
+            (track, start) = list.First(t => t.Name == _exploreTrack);
+            from = _exploreResume;
+        }
+        else
+        {
+            int i = _trackIndex.GetValueOrDefault(mood);
+            _trackIndex[mood] = i + 1;
+            (track, start) = list[i % list.Length];
+            from = start;
+        }
+        if (mood == MusicMood.Explore) _exploreTrack = track;
+        // Move on to the next exploration piece once the current one has played through.
+        if (mood == MusicMood.Explore && from > ((AudioStreamMP3)LoadMusic(track, start)).GetLength() - 20)
+        {
+            int i = _trackIndex.GetValueOrDefault(mood);
+            _trackIndex[mood] = i + 1;
+            (track, start) = list[i % list.Length];
+            from = start;
+            _exploreTrack = track;
+        }
+        _current = (mood, track);
         (_musicA, _musicB) = (_musicB, _musicA);   // A becomes the incoming track
-        _musicA.Stream = Load(track, loop: true, music: true);
+        _musicA.Stream = LoadMusic(track, start);
         _musicA.VolumeDb = -40;
-        _musicA.Play();
+        _musicA.Play(from);
+        GD.Print($"[music] {mood}: {track} from {from:0}s ({((AudioStreamMP3)_musicA.Stream).GetLength():0}s long)");
     }
 
     public void SetEngine(float thrust, bool active)

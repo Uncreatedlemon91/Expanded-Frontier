@@ -1,0 +1,12 @@
+# Godot
+.godot/
+game/.godot/
+*.translation
+export_presets.cfg
+# .NET
+bin/
+obj/
+*.user
+.vs/
+# Blender
+*.blend1

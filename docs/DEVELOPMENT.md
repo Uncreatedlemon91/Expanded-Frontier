@@ -93,3 +93,14 @@ godot --path game -- --join=127.0.0.1 --port=24711 --name=Wingmate
 - A disconnected captain's ship returns to their home station. Officer stewardship (GDD §9) is M7.
 - Death uses an insurance respawn. Death, legacy and successors (GDD §8.8) are M6.
 - There is no client-side prediction. The local ship is extrapolated from the newest snapshot, which is fine on LAN and low-latency connections.
+
+## Exporting playable builds
+
+Install the Godot 4.8 **.NET** export templates (Editor → Manage Export Templates, or unpack
+`Godot_v4.8-stable_mono_export_templates.tpz` into `~/.local/share/godot/export_templates/4.8.stable.mono/`), then:
+```bash
+cd game && godot --headless --path . --export-release "Windows"
+```
+Use `"Linux"` or `"macOS"` in place of `"Windows"` for the other platforms. Presets are in `game/export_presets.cfg`. Output goes to `builds/`, which git ignores.
+Windows and Linux builds are an executable plus a `data_ExpandedFrontier_*` folder (the bundled .NET runtime), and the two must stay together.
+The macOS build is ad-hoc signed and not notarised, so players right-click → Open the first time.

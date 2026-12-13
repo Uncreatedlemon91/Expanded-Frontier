@@ -2,7 +2,6 @@
 .godot/
 game/.godot/
 *.translation
-export_presets.cfg
 # .NET
 bin/
 obj/
@@ -10,3 +9,6 @@ obj/
 .vs/
 # Blender
 *.blend1
+
+# Exported game builds
+builds/

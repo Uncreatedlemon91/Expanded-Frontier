@@ -308,12 +308,15 @@ void fragment() {
             bool den = st.TypeId == "den";
             HullPaint.Structure(model, den ? HullPaint.Den : HullPaint.Station, den ? Assets.Pirate : Assets.SecurityColor(sys.Security));
             _systemRoot.AddChild(model);
-            model.Position = Assets.To3(st.Position, -2);
-            model.Scale = Vector3.One * 0.85f;
+            model.Position = Assets.To3(st.Position);   // docking hub at flight level, bulk below (GDD §14.3)
             _spinners.Add(model);
             var beacon = new OmniLight3D { LightColor = new Color(0.6f, 0.9f, 1f), LightEnergy = 1.5f, OmniRange = 45 };
             _systemRoot.AddChild(beacon);
             beacon.Position = Assets.To3(st.Position, 10);
+            // Work lights on the structure below the plane.
+            var under = new OmniLight3D { LightColor = den ? new Color(1f, 0.55f, 0.35f) : new Color(0.75f, 0.85f, 1f), LightEnergy = 2.5f, OmniRange = 70 };
+            _systemRoot.AddChild(under);
+            under.Position = Assets.To3(st.Position, -10);
         }
 
         // Gates face outward, toward the system they lead to.

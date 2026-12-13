@@ -144,40 +144,66 @@ def export(name):
 # ----------------------------------------------------------------------------- ships
 
 
+def greebles(x0, x1, y0, y1, z, n, size, mats_, seed, up=True):
+    """Scatter small blocks over a rectangle at height z: the surface clutter of a working machine."""
+    rnd = random.Random(seed)
+    for _ in range(n):
+        sx, sy, sz = (rnd.uniform(0.4, 1.0) * size, rnd.uniform(0.4, 1.0) * size, rnd.uniform(0.2, 0.6) * size)
+        box((sx, sy, sz), (rnd.uniform(x0, x1), rnd.uniform(y0, y1), z + (sz / 2 if up else -sz / 2)), rnd.choice(mats_))
+
+
 def sparrow():
+    """Starter fighter, neutral industrial: boxy fuselage, intakes, wingtip guns, one big engine."""
     reset(); m = mats()
-    box((3.2, 0.9, 0.7), (0.1, 0, 0), m["Hull"], taper=(0.35, 0.45))            # fuselage
-    cone(0.36, 0.0, 1.2, (2.3, 0, 0), "X", 6, m["Hull"])                         # nose
-    box((1.1, 0.5, 0.35), (0.6, 0, 0.45), m["Dark"], taper=(0.6, 0.4))           # canopy
-    mirror_pair(lambda s: wing(1.8, 1.5, 0.12, (-0.2, s * 0.4, -0.05), 0.9, m["Hull"], s))
-    mirror_pair(lambda s: box((1.0, 0.12, 0.16), (-0.7, s * 1.5, 0.0), m["Accent"]))   # wing stripes
-    mirror_pair(lambda s: box((1.1, 0.14, 0.14), (0.4, s * 2.0, -0.02), m["Dark"]))    # wingtip guns
-    box((0.9, 0.08, 0.7), (-1.1, 0, 0.55), m["Accent"], taper=(1, 0.4))           # tail fin
-    cyl(0.32, 0.6, (-1.6, 0, 0), "X", 8, m["Dark"])                               # engine
-    cyl(0.24, 0.1, (-1.92, 0, 0), "X", 8, m["Glow"])
+    box((3.0, 0.85, 0.65), (0.1, 0, 0), m["Hull"], taper=(0.45, 0.5))             # fuselage
+    cone(0.3, 0.0, 1.0, (2.1, 0, 0), "X", 6, m["Hull"])                           # nose
+    box((1.0, 0.5, 0.3), (0.55, 0, 0.42), m["Dark"], taper=(0.5, 0.4))             # canopy
+    mirror_pair(lambda s: box((0.9, 0.3, 0.4), (0.2, s * 0.52, -0.05), m["Dark"], taper=(0.8, 0.7)))   # intakes
+    mirror_pair(lambda s: wing(1.8, 1.4, 0.1, (-0.3, s * 0.42, -0.08), 0.8, m["Hull"], s))
+    mirror_pair(lambda s: box((0.9, 0.11, 0.14), (-0.75, s * 1.45, -0.02), m["Accent"]))  # wing stripes
+    mirror_pair(lambda s: cyl(0.09, 1.5, (0.1, s * 1.95, -0.05), "X", 6, m["Dark"]))      # wingtip guns
+    box((0.8, 0.07, 0.65), (-1.05, 0, 0.5), m["Accent"], taper=(1, 0.4))           # tail fin
+    box((0.9, 0.8, 0.6), (-1.45, 0, 0), m["Dark"])                                 # engine block
+    cyl(0.28, 0.2, (-1.95, 0, 0), "X", 10, m["Dark"])
+    cyl(0.22, 0.1, (-2.05, 0, 0), "X", 10, m["Glow"])
+    box((0.05, 0.05, 0.4), (0.0, 0.15, 0.5), m["Dark"])                           # antenna
+    greebles(-1.2, 0.4, -0.25, 0.25, 0.32, 5, 0.18, [m["Dark"], m["Hull"]], 11)
     export("sparrow")
 
 
 def mule():
+    """Hauler, industrial used-future: cab, exposed truss spine, framed containers, big round thrusters, radiators."""
     reset(); m = mats()
-    box((2.0, 1.6, 1.3), (2.4, 0, 0.1), m["Hull"], taper=(0.7, 0.7))             # cab
-    box((0.7, 1.2, 0.5), (3.2, 0, 0.45), m["Dark"], taper=(0.7, 0.5))            # windows
-    box((5.2, 0.5, 0.5), (-0.6, 0, 0), m["Dark"])                                 # spine
-    for i, x in enumerate((0.9, -0.7, -2.3)):                                      # cargo containers
-        mirror_pair(lambda s, x=x, i=i: box((1.4, 1.1, 1.1), (x, s * 0.85, 0), m["Accent"] if i == 1 else m["Hull"]))
-    mirror_pair(lambda s: cyl(0.45, 1.1, (-3.5, s * 0.9, 0), "X", 8, m["Dark"]))
-    mirror_pair(lambda s: cyl(0.34, 0.1, (-4.06, s * 0.9, 0), "X", 8, m["Glow"]))
-    cyl(0.35, 0.3, (0.9, 0, 0.75), "Z", 6, m["Dark"])                              # turret base
+    box((1.8, 1.5, 1.2), (2.6, 0, 0.1), m["Hull"], taper=(0.72, 0.7))             # cab
+    box((0.5, 1.2, 0.35), (3.25, 0, 0.42), m["Dark"], taper=(0.75, 0.6))           # window band
+    box((0.8, 0.9, 0.3), (2.2, 0, 0.8), m["Hull"])                                 # cab roof module
+    cyl(0.04, 0.9, (1.9, 0.3, 1.3), "Z", 4, m["Dark"])                             # mast
+    cone(0.28, 0.02, 0.15, (1.9, 0.3, 1.75), "Z", 8, m["Dark"])                    # dish
+    box((5.8, 0.42, 0.42), (-0.6, 0, 0), m["Dark"])                                # truss spine
+    for x in [1.6 - 0.8 * i for i in range(7)]:
+        box((0.08, 0.6, 0.6), (x, 0, 0), m["Dark"])                                # spine ribs
+    for i, x in enumerate((0.9, -0.7, -2.3)):                                      # framed cargo containers
+        for sgn in (1, -1):
+            box((1.4, 1.05, 1.05), (x, sgn * 0.85, 0), m["Accent"] if i == 1 else m["Hull"])
+            for dx in (-0.66, 0.66):
+                box((0.1, 1.12, 1.12), (x + dx, sgn * 0.85, 0), m["Dark"])          # container frames
+    box((1.1, 2.1, 0.9), (-3.4, 0, 0), m["Hull"])                                  # engine section
+    for sgn in (1, -1):
+        cyl(0.48, 0.7, (-4.1, sgn * 0.6, 0), "X", 12, m["Dark"])                  # thruster bells
+        cyl(0.36, 0.1, (-4.47, sgn * 0.6, 0), "X", 12, m["Glow"])
+        box((1.2, 0.05, 0.7), (-3.4, sgn * 1.25, 0.55), m["Hull"], rot=(sgn * 0.5, 0, 0))  # radiator fins
+    cyl(0.35, 0.3, (0.9, 0, 0.75), "Z", 8, m["Dark"])                              # turret
     box((0.8, 0.12, 0.12), (1.3, 0, 0.9), m["Dark"])
+    greebles(-3.9, -2.9, -0.8, 0.8, 0.45, 8, 0.22, [m["Dark"], m["Hull"]], 21)
     export("mule")
 
 
 def wasp():
+    """Pirate raider, cobbled together: forward-swept blades, bolted-on armour, exposed engines, a ram spike."""
     reset(); m = mats()
     box((3.0, 0.8, 0.6), (0.3, 0, 0), m["Dark"], taper=(0.25, 0.4))
-    cone(0.3, 0.0, 1.4, (2.5, 0, 0), "X", 4, m["Accent"])
-    box((0.9, 0.45, 0.3), (0.5, 0, 0.38), m["Glow"], taper=(0.5, 0.5))           # red-lit canopy recoloured in game
-    # Forward-swept blades.
+    cone(0.3, 0.0, 1.5, (2.5, 0, 0), "X", 4, m["Accent"])                          # ram spike
+    box((0.9, 0.45, 0.3), (0.5, 0, 0.38), m["Glow"], taper=(0.5, 0.5))             # lit canopy
     for s in (1, -1):
         o = box((1.2, 2.0, 0.1), (-0.3, s * 1.2, 0), m["Hull"])
         for v in o.data.vertices:
@@ -185,101 +211,162 @@ def wasp():
                 v.co.x += 1.2
         box((1.6, 0.1, 0.12), (0.7, s * 2.15, 0), m["Accent"])
         box((0.9, 0.1, 0.5), (-0.9, s * 0.55, 0.3), m["Accent"], taper=(1, 0.3))
-    mirror_pair(lambda s: cyl(0.25, 0.7, (-1.4, s * 0.35, 0), "X", 6, m["Dark"]))
-    mirror_pair(lambda s: cyl(0.18, 0.1, (-1.78, s * 0.35, 0), "X", 6, m["Glow"]))
+    rnd = random.Random(5)
+    for _ in range(6):                                                             # mismatched armour patches
+        x, y = rnd.uniform(-1.0, 1.2), rnd.uniform(-1.6, 1.6)
+        box((rnd.uniform(0.4, 0.8), rnd.uniform(0.3, 0.6), 0.08), (x, y, 0.09 if abs(y) > 0.45 else 0.33),
+            rnd.choice([m["Hull"], m["Dark"]]), rot=(0, 0, rnd.uniform(-0.3, 0.3)))
+    box((0.5, 0.3, 0.25), (1.1, 0.25, 0.32), m["Hull"], rot=(0, 0, 0.2))           # lopsided armour block
+    for s in (1, -1):
+        cyl(0.25, 0.8, (-1.45, s * 0.35, 0), "X", 8, m["Dark"])
+        cyl(0.18, 0.1, (-1.88, s * 0.35, 0), "X", 8, m["Glow"])
+        cyl(0.05, 1.4, (-0.7, s * 0.6, 0.2), "X", 4, m["Dark"])                   # exposed fuel lines
     export("wasp")
 
 
 def lancer():
+    """Patrol gunship, clean naval: armoured wedge, bridge tower, sensor dome, spinal gun, keel fin."""
     reset(); m = mats()
-    box((4.6, 1.2, 0.8), (0.2, 0, 0), m["Hull"], taper=(0.4, 0.6))
-    cone(0.4, 0.0, 1.0, (3.0, 0, 0), "X", 6, m["Hull"])
-    box((4.0, 0.25, 0.25), (1.5, 0, 0.5), m["Dark"])                              # heavy barrel
-    box((1.2, 0.6, 0.35), (0.3, 0, 0.55), m["Dark"], taper=(0.7, 0.6))
+    box((4.6, 1.3, 0.8), (0.2, 0, 0), m["Hull"], taper=(0.35, 0.55))              # armoured wedge
+    cone(0.36, 0.0, 1.0, (3.0, 0, 0), "X", 6, m["Hull"])
+    box((2.4, 0.9, 0.35), (-0.4, 0, 0.55), m["Hull"], taper=(0.55, 0.6))           # dorsal superstructure
+    box((0.7, 0.6, 0.45), (-0.6, 0, 0.9), m["Hull"], taper=(0.7, 0.8))             # bridge tower
+    box((0.12, 0.5, 0.12), (-0.26, 0, 0.98), m["Dark"])                            # bridge windows
+    ico(0.22, (-1.1, 0, 0.95), 1, m["Hull"])                                       # sensor dome
+    box((3.6, 0.22, 0.22), (1.7, 0, 0.5), m["Dark"])                               # spinal gun
+    box((0.6, 0.4, 0.3), (0.2, 0, 0.62), m["Dark"])                                # gun mantlet
+    box((2.8, 0.06, 0.5), (-0.2, 0, -0.55), m["Accent"], taper=(1, 0.4))           # keel fin
     for s in (1, -1):
-        box((2.6, 0.7, 0.6), (-0.5, s * 1.35, -0.1), m["Hull"], taper=(0.6, 0.7))  # side pods
-        box((2.2, 0.15, 0.2), (-0.5, s * 1.72, -0.1), m["Accent"])
-        box((0.9, 0.9, 0.12), (-0.6, s * 0.8, -0.1), m["Hull"])
-        cyl(0.32, 0.5, (-2.0, s * 1.35, -0.1), "X", 8, m["Dark"])
-        cyl(0.25, 0.1, (-2.28, s * 1.35, -0.1), "X", 8, m["Glow"])
-    cyl(0.3, 0.3, (-0.8, 0, 0.5), "Z", 6, m["Dark"])
-    box((0.7, 0.1, 0.1), (-0.4, 0, 0.62), m["Dark"])
-    box((1.0, 0.1, 0.8), (-1.6, 0, 0.6), m["Accent"], taper=(1, 0.4))
+        box((2.6, 0.7, 0.55), (-0.5, s * 1.35, -0.1), m["Hull"], taper=(0.55, 0.65))  # side pods
+        box((2.2, 0.14, 0.18), (-0.5, s * 1.73, -0.1), m["Accent"])                # pod stripes
+        box((1.0, 0.9, 0.1), (-0.6, s * 0.8, -0.1), m["Hull"])
+        cyl(0.32, 0.5, (-2.0, s * 1.35, -0.1), "X", 10, m["Dark"])
+        cyl(0.25, 0.1, (-2.28, s * 1.35, -0.1), "X", 10, m["Glow"])
+        box((0.5, 0.1, 0.3), (0.9, s * 0.45, 0.35), m["Accent"])                  # bow roundel plates
+    cyl(0.3, 0.3, (-1.6, 0, 0.45), "Z", 8, m["Dark"])                              # aft turret
+    box((0.7, 0.1, 0.1), (-1.2, 0, 0.57), m["Dark"])
     export("lancer")
 
 
 def corsair():
+    """Heavy multirole, favoured by pirate captains: a gunship hull under patched plates, twin guns, engine cluster."""
     reset(); m = mats()
     box((6.0, 2.0, 1.0), (0, 0, 0), m["Hull"], taper=(0.35, 0.6))
     box((4.0, 1.4, 0.7), (-0.4, 0, 0.75), m["Hull"], taper=(0.5, 0.6))
-    box((1.2, 0.8, 0.4), (0.9, 0, 1.2), m["Dark"], taper=(0.6, 0.5))             # bridge
+    box((1.2, 0.8, 0.4), (0.9, 0, 1.2), m["Dark"], taper=(0.6, 0.5))               # bridge
     cone(0.55, 0.0, 1.4, (3.6, 0, 0), "X", 6, m["Hull"])
+    rnd = random.Random(9)
+    for _ in range(7):                                                             # welded-on armour plates
+        x, y = rnd.uniform(-2.2, 1.8), rnd.uniform(-0.9, 0.9)
+        box((rnd.uniform(0.6, 1.2), rnd.uniform(0.4, 0.8), 0.1), (x, y, 1.13 if abs(y) < 0.6 and x < 1.4 else 0.55),
+            rnd.choice([m["Hull"], m["Dark"]]), rot=(0, 0, rnd.uniform(-0.25, 0.25)))
     for s in (1, -1):
         box((3.4, 0.3, 0.3), (1.6, s * 0.75, -0.2), m["Dark"])                    # twin heavy guns
+        cyl(0.2, 0.4, (3.4, s * 0.75, -0.2), "X", 6, m["Dark"])                   # muzzle brakes
         box((4.5, 0.2, 0.25), (-0.4, s * 1.05, 0.25), m["Accent"])
         o = box((2.0, 1.6, 0.18), (-1.3, s * 1.7, -0.2), m["Hull"])
         for v in o.data.vertices:
             if v.co.y * s > 0:
                 v.co.x -= 0.6
-        cyl(0.3, 0.3, (-0.6, s * 1.9, 0.0), "Z", 6, m["Dark"])                    # wing turrets
-        cyl(0.45, 0.8, (-3.2, s * 0.6, 0), "X", 8, m["Dark"])
-        cyl(0.36, 0.1, (-3.62, s * 0.6, 0), "X", 8, m["Glow"])
+        cyl(0.3, 0.3, (-0.6, s * 1.9, 0.0), "Z", 8, m["Dark"])                    # wing turrets
+        box((0.6, 0.1, 0.1), (-0.25, s * 1.9, 0.12), m["Dark"])
+        cyl(0.45, 0.8, (-3.2, s * 0.6, 0), "X", 10, m["Dark"])
+        cyl(0.36, 0.1, (-3.62, s * 0.6, 0), "X", 10, m["Glow"])
+        box((1.4, 0.06, 0.8), (-2.4, s * 1.1, 0.7), m["Dark"], rot=(s * 0.35, 0, 0))   # radiators
+    cyl(0.3, 0.6, (-3.3, 0, 0.35), "X", 8, m["Dark"])                              # centre engine
+    cyl(0.22, 0.1, (-3.62, 0, 0.35), "X", 8, m["Glow"])
+    greebles(-2.2, 0.0, -0.5, 0.5, 1.1, 8, 0.25, [m["Dark"], m["Hull"]], 31)
     export("corsair")
 
 
 # ----------------------------------------------------------------------------- world objects
+# Stations, dens and gates are landmarks: their bulk sits well below the play plane (z = 0), so ships fly over them.
+# Only the docking hub reaches the plane, inside the simulation's station collision radius (8 units).
 
 
 def station():
     reset(); m = mats()
-    cyl(3.2, 4.0, (0, 0, 0), "Z", 10, m["Hull"])                                   # hub
-    cone(3.2, 1.4, 1.6, (0, 0, 2.8), "Z", 10, m["Hull"])
-    cone(3.2, 1.4, 1.6, (0, 0, -2.8), "Z", 10, m["Hull"])
-    cyl(1.0, 2.4, (0, 0, 4.6), "Z", 6, m["Dark"])                                  # antenna mast
-    ico(0.6, (0, 0, 6.0), 1, m["Glow"])
-    torus(9.0, 0.9, (0, 0, 0), 20, 6, m["Hull"])                                   # habitat ring
-    torus(9.0, 0.95, (0, 0, 0), 20, 4, m["Accent"], rot=(0, 0, math.pi / 20))
-    for i in range(4):                                                             # spokes
-        a = i * math.pi / 2 + math.pi / 4
-        box((6.0, 0.5, 0.5), (math.cos(a) * 5.6, math.sin(a) * 5.6, 0), m["Dark"], rot=(0, 0, a))
-    for i in range(3):                                                             # docking arms
-        a = i * 2 * math.pi / 3
-        box((4.0, 0.8, 0.8), (math.cos(a) * 4.5, math.sin(a) * 4.5, -1.6), m["Hull"], rot=(0, 0, a))
-        cyl(0.7, 0.4, (math.cos(a) * 6.6, math.sin(a) * 6.6, -1.6), "Z", 6, m["Glow"])
-    for s in (1, -1):                                                              # solar panels
-        box((0.3, 7.0, 3.0), (0, s * 14.0, 0), m["Panel"])
-        box((0.3, 3.0, 0.3), (0, s * 10.0, 0), m["Dark"])
+    # Docking hub at flight level.
+    cyl(5.5, 3.0, (0, 0, -0.8), "Z", 16, m["Hull"])
+    cone(5.5, 2.6, 1.4, (0, 0, 1.4), "Z", 16, m["Hull"])
+    torus(6.0, 0.45, (0, 0, -0.2), 32, 6, m["Accent"])                             # docking collar
+    for i in range(6):
+        a = i * math.pi / 3
+        ico(0.3, (math.cos(a) * 6.5, math.sin(a) * 6.5, -0.2), 1, m["Glow"])       # approach lights
+    for i in range(3):
+        a = i * 2 * math.pi / 3 + 0.4
+        box((2.0, 1.0, 1.0), (math.cos(a) * 6.6, math.sin(a) * 6.6, -0.6), m["Dark"], rot=(0, 0, a))   # docking ports
+    cyl(0.25, 3.5, (0, 0, 3.6), "Z", 6, m["Dark"])                                 # mast
+    ico(0.45, (0, 0, 5.4), 1, m["Glow"])
+    # Spine down to the main structure.
+    cyl(2.4, 44.0, (0, 0, -24.0), "Z", 12, m["Dark"])
+    for z in (-8.0, -16.0, -30.0, -38.0):
+        cyl(3.2, 2.0, (0, 0, z), "Z", 12, m["Hull"])                               # spine modules
+    # Habitat ring with hab blocks and spokes.
+    torus(26.0, 2.3, (0, 0, -22.0), 64, 8, m["Hull"])
+    torus(26.0, 2.4, (0, 0, -22.0), 64, 4, m["Accent"], rot=(0, 0, math.pi / 64))
+    for i in range(12):
+        a = i * math.pi / 6
+        box((4.0, 3.2, 3.2), (math.cos(a) * 26.0, math.sin(a) * 26.0, -22.0), m["Hull"], rot=(0, 0, a + math.pi / 2))
+    for i in range(6):
+        a = i * math.pi / 3 + math.pi / 6
+        box((23.0, 1.1, 1.1), (math.cos(a) * 13.5, math.sin(a) * 13.5, -22.0), m["Dark"], rot=(0, 0, a))
+    # Solar arrays on a long truss.
+    for s in (1, -1):
+        box((1.2, 44.0, 1.2), (0, s * 22.0, -32.0), m["Dark"])
+        for k in range(3):
+            box((9.0, 11.0, 0.3), (0, s * (18.0 + k * 12.0), -32.0), m["Panel"])
+    # Radiator fins and lower module cluster.
+    for i in range(4):
+        a = i * math.pi / 2
+        box((0.4, 7.0, 12.0), (math.cos(a) * 6.0, math.sin(a) * 6.0, -12.0), m["Hull"], rot=(0, 0, a + math.pi / 2))
+    rnd = random.Random(3)
+    for _ in range(10):
+        a = rnd.uniform(0, math.tau); r = rnd.uniform(3.0, 6.0)
+        box((rnd.uniform(2, 4), rnd.uniform(2, 4), rnd.uniform(2, 5)), (math.cos(a) * r, math.sin(a) * r, rnd.uniform(-46, -40)),
+            rnd.choice([m["Hull"], m["Dark"], m["Hull"]]))
+    greebles(-4, 4, -4, 4, 0.7, 10, 0.8, [m["Dark"], m["Hull"]], 41)
     export("station")
 
 
 def pirate_den():
     reset(); m = mats()
-    random.seed(7)
-    rock = ico(6.5, (0, 0, 0), 2, m["Rock"])
+    rnd = random.Random(7)
+    # A hollowed asteroid below the plane, with a crude docking platform at flight level.
+    rock = ico(18.0, (0, 0, -24.0), 3, m["Rock"])
     for v in rock.data.vertices:
-        v.co *= random.uniform(0.75, 1.2)
+        v.co = Vector((0, 0, -24.0)) + (v.co - Vector((0, 0, -24.0))) * rnd.uniform(0.8, 1.15)
+    cyl(5.5, 1.0, (0, 0, -0.8), "Z", 10, m["Hull"])                                # landing platform
+    cyl(1.6, 9.0, (0, 0, -5.5), "Z", 8, m["Dark"])                                 # platform pylon
     for i in range(5):
         a = i * 2 * math.pi / 5 + 0.3
-        box((2.5, 2.0, 1.6), (math.cos(a) * 6.0, math.sin(a) * 6.0, random.uniform(-1, 2)), m["Hull"] if i % 2 else m["Dark"], rot=(0, 0, a))
+        box((3.0, 2.4, 2.0), (math.cos(a) * 13.0, math.sin(a) * 13.0, -10.0 + rnd.uniform(-1, 2)),
+            m["Hull"] if i % 2 else m["Dark"], rot=(0, 0, a))                       # shacks dug into the rock
     for i in range(3):
         a = i * 2 * math.pi / 3
-        box((5.0, 0.7, 0.7), (math.cos(a) * 8.5, math.sin(a) * 8.5, 0), m["Dark"], rot=(0, 0, a))
-        cyl(0.6, 0.4, (math.cos(a) * 11.0, math.sin(a) * 11.0, 0), "Z", 6, m["Accent"])
-    cyl(0.5, 5.0, (1.5, 1.0, 6.0), "Z", 6, m["Dark"])
-    ico(0.7, (1.5, 1.0, 8.6), 1, m["Accent"])
+        box((7.0, 0.7, 0.7), (math.cos(a) * 9.0, math.sin(a) * 9.0, -3.0), m["Dark"], rot=(0, 0, a))   # gantries
+        cyl(0.7, 0.4, (math.cos(a) * 12.5, math.sin(a) * 12.5, -3.0), "Z", 6, m["Accent"])
+        cyl(0.4, 6.0, (math.cos(a + 1) * 11.0, math.sin(a + 1) * 11.0, -6.5), "Z", 6, m["Dark"])  # gun towers
+        box((1.4, 1.0, 0.8), (math.cos(a + 1) * 11.0, math.sin(a + 1) * 11.0, -3.2), m["Hull"])
+    cyl(0.4, 8.0, (4.0, 3.0, 0.0), "Z", 6, m["Dark"])                              # antenna
+    ico(0.6, (4.0, 3.0, 4.2), 1, m["Accent"])
     export("pirate_den")
 
 
 def jump_gate():
     reset(); m = mats()
-    # Ring stands upright; the game rotates it so ships fly through toward the target system.
-    torus(8.0, 1.0, (0, 0, 0), 12, 4, m["Hull"], rot=(0, math.pi / 2, 0))
-    torus(7.0, 0.35, (0, 0, 0), 24, 4, m["Glow"], rot=(0, math.pi / 2, 0))
-    for i in range(6):
-        a = i * math.pi / 3
-        box((1.6, 1.4, 2.4), (0, math.cos(a) * 8.6, math.sin(a) * 8.6), m["Accent"] if i % 2 else m["Dark"], rot=(a, 0, 0))
-    box((2.0, 2.0, 8.0), (0, 0, -12.0), m["Dark"])                                 # pylon
-    box((4.0, 4.0, 1.0), (0, 0, -16.0), m["Hull"])
+    # A large upright ring that ships fly through; the game turns it toward the target system.
+    c = (0, 0, -3.0)
+    torus(14.0, 1.4, c, 32, 6, m["Hull"], rot=(0, math.pi / 2, 0))
+    torus(12.8, 0.4, c, 48, 4, m["Glow"], rot=(0, math.pi / 2, 0))
+    for i in range(8):
+        a = i * math.pi / 4
+        box((2.6, 2.2, 3.4), (0, math.cos(a) * 14.6, -3.0 + math.sin(a) * 14.6), m["Accent"] if i % 2 else m["Dark"], rot=(a, 0, 0))
+    box((3.0, 3.0, 22.0), (0, 0, -28.0), m["Dark"])                                # pylon
+    for s in (1, -1):
+        box((1.4, 1.4, 20.0), (0, s * 6.0, -24.0), m["Dark"], rot=(s * 0.35, 0, 0))   # struts
+    box((8.0, 8.0, 2.0), (0, 0, -39.0), m["Hull"])                                 # base
+    greebles(-3.5, 3.5, -3.5, 3.5, -38.0, 8, 1.2, [m["Dark"], m["Hull"]], 51)
     export("jump_gate")
 
 

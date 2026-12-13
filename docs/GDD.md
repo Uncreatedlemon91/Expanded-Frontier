@@ -1,6 +1,6 @@
-# Expanded Frontier — Game Design Document (v0.2)
+# Expanded Frontier — Game Design Document (v0.3)
 
-> Status: second draft. v0.1 came from the initial design Q&A; v0.2 answers the open questions from v0.1 (multiplayer rules, PvP, capture, backstory, presentation). Every section is still open to revision.
+> Status: second draft. v0.1 came from the initial design Q&A; v0.2 answers the open questions from v0.1 (multiplayer rules, PvP, capture, backstory, presentation). v0.3 settles PvP law, prisoners, boarding and invasion presentation, host load, the time scale and Earth. Every section is still open to revision.
 > Decisions marked **[Decided]** came straight from the Q&A. Items marked **[Proposed]** are suggested defaults that still need sign-off. Questions still to answer are collected in §16.
 
 ---
@@ -132,11 +132,12 @@ To keep 100–200 systems running in real time:
 - The world clock **always runs** in real time.
 - **Solo:** the player can pause.
 - **Multiplayer:** **no pause** while anyone is connected. The galaxy stops only when the server is empty or shut down.
-- **[Proposed]** Time scale: about 1 real minute = 1 in-game day (to tune). History-sim "ticks" are daily for the economy and weekly or monthly for politics.
+- **Time scale [Decided]:** about **1 real minute = 1 in-game day** (to be tuned in playtesting). History-sim "ticks" are daily for the economy and weekly or monthly for politics.
 
 ### 6.5 Backstory: generated per galaxy **[Decided]**
 There is no fixed canon. World-gen creates the deep past of each galaxy before the history simulation runs:
-- **Earth's fate is generated:** lost and legendary, distant and irrelevant, destroyed, or (rarely) reachable. Different factions may hold different, conflicting beliefs about it.
+- **Earth's fate is generated:** lost and legendary, distant and irrelevant, destroyed, or surviving somewhere beyond the frontier. Different factions may hold different, conflicting beliefs about it.
+- **Earth can be found [Decided]:** when Earth survives (or its ruins exist) in a galaxy's generated past, it is placed deep in the frontier, behind uncharted lanes or a dormant ancient gate. Finding it is an optional **late-game frontier goal**. Clues are spread through ruins, the codex and rumours, and reaching it is a major history event. **[Proposed]** What players find there is generated too: a thriving isolated world, a dead ruin, or something stranger.
 - **The lost expansion is generated:** an earlier wave of human expansion with its own rise and fall: when it happened, how far it reached, what technology it had, and why it collapsed (war, plague, FTL failure, schism, unknown…). Its ruins, derelicts and dormant gates are spread across the frontier, and they hold the evidence.
 - **The mystery is generated, not authored [Decided].** Players piece together each galaxy's past from ruins, the codex and rumours. **[Proposed]** Ruins hold fragments (logs, artefacts, tech) that unlock codex entries and sometimes valuable tech or gate access.
 - The centuries-long pre-simulation (§6.1) then runs on top of this. Colonies and factions that die during it leave **more recent ruins**.
@@ -173,10 +174,16 @@ There is no fixed canon. World-gen creates the deep past of each galaxy before t
 ### 7.5 Multiplayer & factions **[Decided]**
 - Players may join **any** faction, including factions at war with each other's.
 - **Open PvP:** any player can attack any other player, anywhere. There are **no safe zones, no new-player protection and no offline protection** **[Decided]**. The only consequences are in-world:
-  - **Faction law:** attacking someone in a faction's space is a crime there. It brings bounties, wanted status and response from patrols and local defences.
+  - **Faction law scales with space [Decided]:** attacking someone in a faction's space is a crime there. It brings bounties, wanted status and a response from patrols and local defences. How strong that response is depends on where it happens:
+    - **Core space** (capitals, heartland): a fast, escalating response from patrols and then fleets. Raiding here is very costly.
+    - **Border and claimed frontier space:** a slower, weaker response, mostly bounties and occasional patrols.
+    - **Lawless space** (unclaimed frontier, pirate space): no response at all.
+    - **[Proposed]** A player-founded faction's own territory has whatever law its owner pays for, in patrols and defence stations.
   - **Reputation:** attacking a faction's members or allies costs reputation with that faction. Attacking its enemies may earn reputation.
   - **Defences:** stations, escorts and good officers are the only real protection.
 - Players can share a faction, run one together, or found rival factions and go to war with each other.
+- **PvP rewards [Decided]:** killing another player drops **no cargo and no module loot**. The only material reward is **claiming any bounty** on the victim. Otherwise the win is the reward. This keeps griefing for profit down.
+- **PvP death [Decided]:** the same chance of death and the same successor rules as any other death (§8.8).
 
 ---
 
@@ -214,8 +221,16 @@ Shuttle / Fighter → Corvette → Frigate → Destroyer → Cruiser → Capital
 - Outside combat, ships can be sent on errands: trade runs, mining, patrols, escorting haulers. These run in the simulation while the player is elsewhere.
 
 ### 8.7 Boarding & capture **[Decided]**
-- **Boarding ships:** disable a ship (hull low, engines or shields down), dock with it, and send **crew/marines** to take it. **[Proposed]** Boarding is resolved as a quick abstract contest (attacker crew and marines vs defender crew, modified by officers and modules), not a playable on-foot fight. A captured ship becomes a prize. Keep it (it needs an officer), sell it or scrap it.
-- Players' ships can be boarded too. A captured player flagship counts as ship loss, and the captain may be taken prisoner or escape **[Proposed]**.
+- **Boarding ships:** disable a ship (hull low, engines or shields down), dock with it, and send **crew/marines** to take it. A captured ship becomes a prize. Keep it (it needs an officer), sell it or scrap it.
+- **Boarding presentation [Decided: small tactical screen]:** a short decision screen where the attacker picks tactics, such as **breach point** (bridge, engineering, cargo), **approach** (assault, stealth, negotiate surrender) and **commitment** (how many marines). Choices change the odds against the defender's crew, officers and modules. The result is resolved in one or a few short rounds.
+  - **[Proposed]** Because the clock never pauses in multiplayer, the screen has a **short timer** (e.g. 15–20 seconds). Both ships stay docked and **vulnerable in the world** while it runs. If the defender is a player, they pick defensive tactics at the same time.
+- Players' ships can be boarded too. A captured player flagship counts as ship loss, and the captain may be **taken prisoner** (§8.9).
+
+### 8.9 Prisoners **[Decided: captor decides]**
+- A captain (player or NPC) captured in boarding becomes a **prisoner** of the captor.
+- The captor chooses: **release**, **ransom** (set a price: the prisoner's successor, faction or allies can pay), **imprison** (keep as a bargaining chip; may escape or be rescued over time) or **execute**.
+- **Execution** ends that captain and triggers succession (§8.8). It brings big reputation effects: outrage from the victim's faction and allies and from factions with merciful ideologies, approval from some ruthless ones. It goes into the history log.
+- **[Proposed]** An imprisoned player continues play as their **successor** while the captive captain waits for ransom, escape or rescue. When freed, the player chooses which captain to play. Notable NPC prisoners can be traded in diplomacy.
 
 ### 8.8 Ship destruction & death **[Decided]**
 - When the flagship is destroyed, the **captain may die**. **[Proposed]** Chance of death depends on escape-pod modules, hull class and circumstances.
@@ -273,7 +288,11 @@ Ship purchases and repairs, modules, fuel, crew and officer wages, station const
 
 ### 11.1 Capturing stations & invading colonies **[Decided]**
 - **Stations:** besiege a station by destroying its defences and shields, then land marines to take it. **[Proposed]** Capture is a timed operation: hold space around the station while the boarding resolves, so the defender (or their allies) has a window to respond.
-- **Colonies:** invade with **ground troops** carried by troop transports. **[Proposed]** Ground combat is **abstracted**: troops vs garrison, modified by orbital bombardment, defences, officers and population loyalty. There is no on-foot gameplay.
+- **Colonies [Decided: real-time progress]:** invade with **ground troops** carried by troop transports. Ground combat is **abstracted** with no on-foot gameplay, but it **plays out over in-game time while the attacker holds orbit**:
+  - An invasion progress bar shows attacker troops vs garrison, affected by population loyalty, defences and officers.
+  - From orbit the attacker can **bombard** (speeds progress, damages the colony and costs reputation) and **land reinforcements**.
+  - The defender (NPC fleets or players) can break the siege by contesting orbit. Losing orbit stalls or reverses the invasion.
+  - **[Proposed]** Duration: several in-game days, so a few real minutes at the base time scale, adjusted by colony size.
 - Captured stations and colonies keep their modules and population. Unrest and loyalty may cause rebellions later. Both NPC factions and players can capture assets, and every capture enters the history log.
 
 ---
@@ -294,7 +313,7 @@ Ship purchases and repairs, modules, fuel, crew and officer wages, station const
 
 - **Solo = a one-player local host [Decided].** It plays offline, can pause, and supports Ironman.
 - **Server-authoritative simulation [Proposed]:** the host runs the galaxy simulation. Clients send inputs and receive state for the systems they are in.
-- Players can be in **different systems at once**. The simulation runs high detail in every system that contains a player.
+- Players can be in **different systems at once**. **[Decided]** The simulation runs **full detail in every system that contains a player**, up to 8 at once. The host needs a reasonably strong PC (or a dedicated server). **[Proposed]** Players in the same system share one full-detail instance, and empty systems drop to medium or abstract detail at once.
 - **[Proposed]** Joining later: a player who joins an existing galaxy starts as a new captain (or rejoins their saved captain) in the current world state.
 - **[Proposed]** Shared or private assets: each player owns their own ships and stations by default, with options to share fleets, cargo, money and factions.
 - **Persistent captains:** players keep their captains and assets between sessions on the same server. While they are offline, **officers run their assets** (§9).
@@ -361,16 +380,13 @@ Goal: prove the core feel and loop is fun, **and that it works networked**, befo
 
 ## 16. Open Questions (for the next design pass)
 
-All v0.1 questions are answered. New questions raised by v0.2:
+All v0.2 questions are answered. Smaller points left to confirm in playtesting or later passes:
 
-1. **PvP balance with no protection.** Open PvP with no safe zones or offline protection means a strong player can raid offline players freely. Should faction law response be strong enough to deter this, or is that intended?
-2. **PvP death:** when one player kills another, what does the killer gain (loot drop, bounty, captured ship)? Does PvP death follow the same successor rules?
-3. **Prisoners:** if a captain is captured during boarding, what happens: ransom, escape, execution (which ends that captain and triggers succession)?
-4. **Boarding presentation:** is an abstract boarding contest enough, or should there be a small minigame or tactical screen?
-5. **Ground invasion presentation:** abstract result screen, or a simple strategic sub-mode?
-6. **Server size vs. galaxy size:** with up to 8 players in different systems, how many high-detail systems can the host run? Is there a cap?
-7. **Time scale:** confirm or adjust the proposed 1 real minute = 1 in-game day.
-8. **Earth reachable?** If Earth's fate is generated, can it ever be found and visited as a late-game goal?
+1. **Boarding timer:** is a 15–20 second real-time tactical screen right, and should NPC-vs-player boardings use the same screen?
+2. **Prisoner play:** confirm that an imprisoned player plays on as their successor (§8.9).
+3. **Law tuning:** response times and fleet sizes for core, border and lawless space.
+4. **Bounties:** who can place bounties on players: only factions, or other players too (paying from their own funds)?
+5. **Host requirements:** minimum PC specs for hosting 8 full-detail systems, to be set after profiling the MVP.
 
 ## 17. Glossary
 - **System:** a star system; a free-flight play space.
@@ -381,4 +397,5 @@ All v0.1 questions are answered. New questions raised by v0.2:
 - **Lost expansion:** a generated earlier wave of human expansion whose ruins and gates fill the frontier.
 - **Ancient gate:** a dormant long-range hyperlane gate built by the lost expansion.
 - **Marines:** crew used to board ships and capture stations and colonies.
+- **Core / border / lawless space:** zones that set how strongly faction law responds to crimes, including PvP.
 - **Legacy:** passing the player's assets to a successor when the captain dies.

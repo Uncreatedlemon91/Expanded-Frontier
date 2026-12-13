@@ -222,7 +222,8 @@ public partial class Hud : Control
         if (target is not { } t) return;
         var lead = Combat.LeadPoint(me.Pos, t.Pos, t.Vel - me.Vel * 0.6f, gun.ProjectileSpeed);
         if (Game.ScreenPos(t.Pos) is not { } tp || Game.ScreenPos(lead) is not { } lp) return;
-        if (!float.IsFinite(lp.X) || !float.IsFinite(lp.Y)) return;   // no firing solution
+        // Points near the camera plane project to huge coordinates that the polygon triangulator rejects.
+        if (!GetViewportRect().Grow(200).HasPoint(lp) || !GetViewportRect().Grow(200).HasPoint(tp)) return;
         bool inRange = System.Numerics.Vector2.Distance(me.Pos, t.Pos) <= gun.Range;
         var col = new Color(inRange ? UiTheme.Accent : UiTheme.Dim, 0.9f);
         DrawArc(tp, 16, 0, Mathf.Tau, 24, new Color(col, 0.5f), 1.2f);

@@ -59,18 +59,6 @@ public static class Assets
         foreach (var c in node.GetChildren()) Recolor(c, byName);
     }
 
-    public static Node3D ShipModel(string model, Color accent)
-    {
-        var m = Model(model);
-        var map = new Dictionary<string, Material>
-        {
-            ["Accent"] = Solid(accent, 0.25f),
-            ["Glow"] = Glow(accent.Lerp(Colors.White, 0.35f), 3f),
-        };
-        Recolor(m, map);
-        return m;
-    }
-
     public static StandardMaterial3D Solid(Color c, float emission = 0f, float roughness = 0.5f)
     {
         string key = $"solid{c.ToHtml()}{emission}{roughness}";

@@ -154,6 +154,7 @@ void sky() {
     static Shader _planetShader;
     static Shader PlanetShader => _planetShader ??= new Shader { Code = @"
 shader_type spatial;
+render_mode shadows_disabled;   // ships far above would leave blocky shadow patches
 uniform vec3 base_col : source_color;
 uniform vec3 atmo_col : source_color;
 uniform float seed = 0.0;
@@ -304,7 +305,8 @@ void fragment() {
         foreach (var st in sys.Stations)
         {
             var model = Assets.Model(st.TypeId == "den" ? "pirate_den" : "station");
-            Assets.Recolor(model, new() { ["Accent"] = Assets.Solid(st.TypeId == "den" ? Assets.Pirate : Assets.SecurityColor(sys.Security), 0.4f) });
+            bool den = st.TypeId == "den";
+            HullPaint.Structure(model, den ? HullPaint.Den : HullPaint.Station, den ? Assets.Pirate : Assets.SecurityColor(sys.Security));
             _systemRoot.AddChild(model);
             model.Position = Assets.To3(st.Position, -2);
             model.Scale = Vector3.One * 0.85f;
@@ -319,7 +321,7 @@ void fragment() {
         {
             var model = Assets.Model("jump_gate");
             var target = Session.Galaxy.Systems[gate.TargetSystemId];
-            Assets.Recolor(model, new() { ["Accent"] = Assets.Solid(Assets.SecurityColor(target.Security), 0.5f) });
+            HullPaint.Structure(model, HullPaint.Gate, Assets.SecurityColor(target.Security));
             _systemRoot.AddChild(model);
             model.Position = Assets.To3(gate.Position, 0);
             model.Rotation = new Vector3(0, -MathF.Atan2(gate.Position.Y, gate.Position.X), 0);
@@ -334,6 +336,8 @@ void fragment() {
             var src = Assets.Model($"asteroid_{shape}");
             var mesh = src.FindChildren("*", "MeshInstance3D", true, false).OfType<MeshInstance3D>().First().Mesh;
             src.Free();
+            mesh = (Mesh)mesh.Duplicate();
+            mesh.SurfaceSetMaterial(0, HullPaint.Rock);
             var mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = mesh, InstanceCount = rocks.Count };
             for (int i = 0; i < rocks.Count; i++)
             {
@@ -470,7 +474,8 @@ void fragment() {
         var hull = Defs.Hulls[s.Hull];
         var color = Assets.FactionColor(s.Faction, self);
         v = new ShipVisual { Root = new Node3D(), Hull = s.Hull, Radius = hull.Radius };
-        v.Model = Assets.ShipModel(hull.Model, color);
+        v.Model = Assets.Model(hull.Model);
+        HullPaint.Ship(v.Model, hull.Model, s.Faction, self, s.Id, color);
         v.Root.AddChild(v.Model);
         v.Trail = Effects.EngineTrail(color, hull.Radius);
         v.Root.AddChild(v.Trail);

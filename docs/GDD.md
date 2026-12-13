@@ -1,6 +1,6 @@
-# Expanded Frontier — Game Design Document (v0.3)
+# Expanded Frontier — Game Design Document (v0.4)
 
-> Status: second draft. v0.1 came from the initial design Q&A; v0.2 answers the open questions from v0.1 (multiplayer rules, PvP, capture, backstory, presentation). v0.3 settles PvP law, prisoners, boarding and invasion presentation, host load, the time scale and Earth. Every section is still open to revision.
+> Status: second draft. v0.1 came from the initial design Q&A; v0.2 answers the open questions from v0.1 (multiplayer rules, PvP, capture, backstory, presentation). v0.3 settles PvP law, prisoners, boarding and invasion presentation, host load, the time scale and Earth. v0.4 replaces the arcade flight model with "sim-lite" flight after playtesting the M1 build (§8.1, §8.2, §14). Every section is still open to revision.
 > Decisions marked **[Decided]** came straight from the Q&A. Items marked **[Proposed]** are suggested defaults that still need sign-off. Questions still to answer are collected in §16.
 
 ---
@@ -191,13 +191,47 @@ There is no fixed canon. World-gen creates the deep past of each galaxy before t
 
 ## 8. Ships, Fitting & Combat
 
-### 8.1 Flight **[Decided: arcade]**
-- Responsive steering. The ship slows to a stop when the player lets go of thrust. Speed and turn rate depend on hull mass and engines.
-- Movement is locked to the 2D plane. Ships are 3D models, so a slight bank on turns adds feel.
-- **[Proposed]** Boost/afterburner with an energy cost, plus a short dodge/strafe dash.
+### 8.1 Flight **[Decided: sim-lite — Newtonian with flight assist]**
+> Replaces the M1 arcade model, which felt too arcadey in playtesting: ships moved in the screen direction almost instantly and stopped as soon as the player let go. The goal is flight that feels like piloting a ship with mass and thrusters, without being fully scientific.
 
-### 8.2 Weapons & aiming **[Decided: nose-aimed]**
-- The ship turns to face where the player aims (mouse cursor or right stick). **Fixed forward guns** fire where the nose points.
+- **Momentum [Decided]:** ships have real inertia. Velocity persists until thrust changes it, and there is no hidden drag.
+- **Flight assist [Decided]:** an assist computer is always on. It fires the thrusters automatically to cancel sideways drift and hold the throttle speed. It can only use the thrust the ship actually has, so a heavy ship still takes time to stop or change direction.
+  - **Assist-off mode: not in the first version [Decided].** A toggle for full drift may be added later.
+- **Thrust [Decided: ship-relative, uneven]:** thrust is relative to the nose, not the screen.
+  - The **main engine** (forward) is by far the strongest.
+  - **Reverse and lateral (strafe) thrusters** are much weaker, so ships fly nose-first and braking takes planning.
+  - **[Proposed]** Starting ratios: reverse ≈ 40% of main thrust, lateral ≈ 30%.
+- **Throttle [Decided: set-and-hold]:** the player sets a target forward speed (0–100%, plus a small reverse range), and the assist holds it.
+  - The player can then concentrate on aiming.
+  - A cut-throttle key drops the setting to zero.
+  - The HUD shows the set speed and the actual speed side by side.
+- **Rotation [Decided: turns toward the aim]:** the nose turns toward the cursor or right stick at the ship's turn rate.
+  - Rotation has **angular inertia**: it spins up, then eases in to settle on the target heading.
+  - Heavy ships feel noticeably sluggish.
+- **Speed caps [Decided: hard caps per hull]:** each hull has a **max speed** that can never be exceeded, and a higher **boost max** (e.g. +50%). After boosting, the ship eases back down to its normal cap.
+- **Boost [Decided: heat-based burst]:** boost gives a large burst of extra forward thrust and can reach the boost max. It generates heat in the existing heat budget (§8.4), so boosting competes with firing weapons, and overheating stops it.
+  - **[Proposed]** The short dodge/strafe dash from v0.3 is on hold until the new flight model has been playtested. A sideways thruster burst may cover it.
+- **Mass [Decided: hull + cargo + modules]:**
+  - Acceleration = thrust ÷ total mass, and turn rate also falls with mass.
+  - A full hold of ore makes a hauler visibly sluggish.
+  - Armour plates trade agility for toughness.
+  - Engine modules add thrust.
+- **Collisions [Decided: bounce + damage by speed]:**
+  - Ships bounce off asteroids, stations, gates and each other, and take damage scaled by impact speed.
+  - Below a safe threshold (docking speed) there is no damage.
+  - Ramming is a risky but legitimate tactic. **[Proposed]** Damage is split between both parties by relative mass, and a collision with a player's ship counts as an attack for faction law.
+- **NPCs fly by the same rules [Decided]:**
+  - NPCs have the same inertia, caps, thruster limits and assist as players.
+  - A lighter or faster ship can genuinely outfly a pirate.
+  - NPC AI steers by setting throttle and heading, like a player, rather than moving directly.
+- **Pilot aids: none beyond the lead marker [Decided]:**
+  - No velocity-vector marker, match-speed, auto-approach/dock or orbit/follow assists.
+  - Players fly everything themselves, including docking approaches (docking still triggers within range at low speed).
+- Movement is locked to the 2D plane. Ships are 3D models, so they bank on turns and strafes, and thruster plumes show which thrusters are firing.
+
+### 8.2 Weapons & aiming **[Decided: nose-aimed, strictly fixed]**
+- The ship turns to face where the player aims (mouse cursor or right stick). **Fixed forward guns** fire exactly along the nose, with **no gimbal**: the player has to point the whole ship.
+- **Lead indicator [Decided]:** a marker shows where to aim to hit the selected (or nearest hostile) target, based on its velocity and the weapon's projectile speed.
 - **Turrets auto-target** and fire on their own within their arcs (point-defence, secondary weapons).
 - **[Proposed]** Weapon families: kinetic cannons, lasers/beams, missiles/torpedoes, mining lasers, point-defence, special (EMP, tractor). Missiles lock onto targets.
 
@@ -326,20 +360,29 @@ Ship purchases and repairs, modules, fuel, crew and officer wages, station const
 ## 14. Presentation & Controls
 
 ### 14.1 Presentation **[Decided]**
-- **Camera:** an **angled ¾ view** that shows off the 3D ships while keeping the play plane readable. **[Proposed]** Limited zoom in and out, keeping the same angle. Maps (system and galaxy) are separate screens.
+- **Camera:** an **angled ¾ view** that shows off the 3D ships while keeping the play plane readable.
+  - **[Proposed]** Limited zoom in and out, keeping the same angle.
+  - **Speed response [Decided]:** the camera shifts ahead in the direction of travel and zooms out a little at high speed, so players can see what is coming. It eases back when the ship slows. The player's manual zoom still applies on top.
+  - Maps (system and galaxy) are separate screens.
 - **UI:** **clean flat UI**: crisp panels, icons and readable text. It is easy to build and works with mouse and gamepad.
 - **Audio:** **orchestral** score. **[Proposed]** Dynamic layers: calm exploration themes, tension when hostiles are near, full combat swell. Each faction has a short leitmotif used at its stations.
 
-### 14.2 Controls [Proposed]
+### 14.2 Controls [Proposed layout; flight scheme Decided in §8.1]
+
+Gamepad scheme **[Decided: triggers as throttle]**.
+- **[Proposed]** The triggers are analogue. Holding RT raises the set throttle and holding LT lowers it, into reverse at the bottom of the range. Pressure sets how fast it changes. This keeps the set-and-hold throttle from §8.1 on both devices.
+- Because the triggers are taken, firing moves to the bumpers.
 
 | Action | Mouse + Keyboard | Gamepad |
 |---|---|---|
-| Thrust / strafe | W A S D | Left stick |
-| Aim (ship faces) | Mouse cursor | Right stick |
-| Fire primary / secondary | LMB / RMB | RT / LT |
-| Boost | Shift | L3 or LB |
-| Dash | Space | A |
-| Target nearest / cycle | T / Tab | RB / D-pad |
+| Throttle up / down (set-and-hold) | W / S | RT / LT |
+| Cut throttle to zero | X | Click L3 |
+| Strafe left / right | A / D | Left stick (X) |
+| Aim (nose turns toward) | Mouse cursor | Right stick |
+| Fire primary / secondary | LMB / RMB | RB / LB |
+| Boost (heat) | Shift | A (hold) |
+| Dash *(on hold, see §8.1)* | Space | — |
+| Target nearest / cycle | T / Tab | D-pad up / left-right |
 | Fleet stance menu | F (radial) | Hold Y (radial) |
 | Cruise mode | C | X |
 | Interact / dock | E | B (context) |
@@ -356,7 +399,7 @@ Goal: prove the core feel and loop is fun, **and that it works networked**, befo
 
 **In scope**
 - 3–6 hand-placed or simply generated systems connected by hyperlanes
-- Arcade flight with nose-aimed guns and auto-turrets, mouse + keyboard and gamepad
+- Flight with nose-aimed guns and auto-turrets, mouse + keyboard and gamepad (M1 shipped arcade flight; the sim-lite model in §8.1 replaces it as the next task)
 - Shields + hull, destruction, simple respawn (death and legacy come later)
 - 2–3 player hulls, a small module set using slots + power/heat
 - Docking at stations: market (buy/sell), shipyard/outfitter, repair
@@ -391,6 +434,9 @@ All v0.2 questions are answered. Smaller points left to confirm in playtesting o
 3. **Law tuning:** response times and fleet sizes for core, border and lawless space.
 4. **Bounties:** who can place bounties on players: only factions, or other players too (paying from their own funds)?
 5. **Host requirements:** minimum PC specs for hosting 8 full-detail systems, to be set after profiling the MVP.
+6. **Flight tuning:** per-hull thrust, mass, turn rate, max/boost speeds, thruster ratios and collision damage, to be set in playtesting. Each hull should feel distinct.
+7. **Assist-off mode:** whether to add a full-drift toggle in a later milestone, once the base model feels right.
+8. **Multiplayer feel:** inertial flight makes extrapolation more accurate but corrections more visible. Client-side prediction of the player's own ship is likely needed (§13).
 
 ## 17. Glossary
 - **System:** a star system; a free-flight play space.

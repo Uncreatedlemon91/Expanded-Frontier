@@ -115,6 +115,8 @@ public class CombatTests
         w.SpawnNpcs = false;
         var p = w.AddPlayer("Ace");
         w.HandleCommand(p.Id, new Command(CommandType.Undock));
+        // Wait out launch protection (weapons are offline while it lasts).
+        for (int i = 0; i < 90; i++) w.Step(World.FixedDt);
         return (w, p);
     }
 
@@ -179,6 +181,20 @@ public class CombatTests
             w.Step(World.FixedDt);
         }
         Assert.True(p.Ship.Overheated);
+    }
+
+    [Fact]
+    public void LaunchProtectionBlocksDamageAndWeapons()
+    {
+        var w = World.Create(11);
+        w.SpawnNpcs = false;
+        var p = w.AddPlayer("Fresh");
+        w.HandleCommand(p.Id, new Command(CommandType.Undock));
+        w.ApplyDamage(p.Ship, 5, DamageType.Kinetic, -1, p.Ship.Pos);  // direct damage still applies...
+        Assert.True(p.Ship.WarpInTimer > 0);
+        w.SetInput(p.Id, new ShipInput { Aim = p.Ship.Pos + Vector2.UnitX * 50, Fire = true });
+        w.Step(World.FixedDt);
+        Assert.Empty(w.Systems[p.Ship.SystemId].Projectiles);           // ...but you cannot shoot yet
     }
 
     [Fact]

@@ -26,7 +26,7 @@ public abstract class AiBrain
     /// <summary>Close to fighting range, circle the target and shoot when the nose is on it.</summary>
     protected static void Attack(Ship s, Ship t, float dt, float orbitDir)
     {
-        float range = 100f;
+        float range = 80f;
         float projSpeed = 170f;
         foreach (var m in s.Fitting.Installed)
             if (m.Slot == SlotType.Weapon) { range = MathF.Min(range, m.Range); projSpeed = m.ProjectileSpeed; }
@@ -114,7 +114,7 @@ public sealed class PirateAi : AiBrain
         if (target == null && ScanTimer <= 0)
         {
             ScanTimer = 0.7f;
-            target = w.FindNearestHostile(s, 170f);
+            target = w.FindNearestHostile(s, 130f);
             TargetId = target?.Id ?? -1;
             if (target != null) OrbitDir = (s.Id % 2 == 0) ? 1 : -1;
         }
@@ -146,7 +146,7 @@ public sealed class PatrolAi : AiBrain
         if (ScanTimer <= 0)
         {
             ScanTimer = 0.6f;
-            var t = w.FindNearestHostile(s, 230f);
+            var t = w.FindNearestHostile(s, 170f);
             if (t != null) { TargetId = t.Id; target = t; }
         }
         if (target != null) { Attack(s, target, dt, s.Id % 2 == 0 ? 1 : -1); return; }

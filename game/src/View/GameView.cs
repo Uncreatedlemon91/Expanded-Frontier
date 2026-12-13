@@ -1,0 +1,533 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using ExpandedFrontier.Net;
+using ExpandedFrontier.Sim;
+using Godot;
+
+namespace ExpandedFrontier.View;
+
+/// <summary>
+/// Renders the star system the local player is in, from host snapshots, and turns controls into ShipInput.
+/// 3D models on a 2D plane, seen from an angled 3/4 camera (GDD §2, §14.1).
+/// </summary>
+public partial class GameView : Node3D
+{
+    const double InterpDelay = 0.075;
+    static readonly Vector3 CameraOffset = new(0, 70, 46);
+
+    public GameSession Session;
+    public PlayerView View;
+    public bool InputBlocked;                 // menus open
+    public Func<ShipInput?> Autopilot;        // test/bot hook
+
+    public Camera3D Camera { get; private set; }
+    public int CurrentSystem { get; private set; } = -1;
+    public ShipSnap? LocalShip { get; private set; }
+    public readonly List<(ShipSnap snap, Vector3 pos)> VisibleShips = new();
+    public bool UsingGamepad { get; private set; }
+
+    readonly List<SystemSnapshot> _snaps = new();
+    readonly Dictionary<int, ShipVisual> _ships = new();
+    readonly Dictionary<int, MeshInstance3D> _projectiles = new();
+    readonly HashSet<int> _seenProjectiles = new();
+    readonly List<Node3D> _spinners = new();
+    Node3D _systemRoot, _fx;
+    double _clock, _offset;
+    bool _haveOffset;
+    float _zoom = 1f;
+    Vector3 _camTarget;
+    Vector2 _lastAimDir = Vector2.Right;
+    WorldEnvironment _env;
+
+    sealed class ShipVisual
+    {
+        public Node3D Root;
+        public Node3D Model;
+        public CpuParticles3D Trail;
+        public byte Hull;
+        public float Radius;
+    }
+
+    public override void _Ready()
+    {
+        Camera = new Camera3D { Fov = 50, Far = 4000, Near = 0.5f, Current = true };
+        AddChild(Camera);
+        _env = new WorldEnvironment { Environment = BuildEnvironment() };
+        AddChild(_env);
+        var sun = new DirectionalLight3D { LightEnergy = 0.9f, LightColor = new Color(1, 0.96f, 0.9f), ShadowEnabled = false };
+        AddChild(sun);
+        sun.RotationDegrees = new Vector3(-55, -35, 0);
+        var fill = new DirectionalLight3D { LightEnergy = 0.25f, LightColor = new Color(0.5f, 0.6f, 1f) };
+        AddChild(fill);
+        fill.RotationDegrees = new Vector3(-30, 150, 0);
+        _fx = new Node3D { Name = "Fx" };
+        AddChild(_fx);
+
+        Session.SnapshotReceived += OnSnapshot;
+        Session.ViewReceived += v => View = v;
+    }
+
+    public override void _ExitTree()
+    {
+        Session.SnapshotReceived -= OnSnapshot;
+    }
+
+    static Godot.Environment BuildEnvironment()
+    {
+        var shader = new Shader { Code = SkyShader };
+        var mat = new ShaderMaterial { Shader = shader };
+        return new Godot.Environment
+        {
+            BackgroundMode = Godot.Environment.BGMode.Sky,
+            Sky = new Sky { SkyMaterial = mat },
+            AmbientLightSource = Godot.Environment.AmbientSource.Color,
+            AmbientLightColor = new Color(0.32f, 0.36f, 0.5f),
+            AmbientLightEnergy = 0.45f,
+            TonemapMode = Godot.Environment.ToneMapper.Filmic,
+            GlowEnabled = true,
+            GlowIntensity = 0.9f,
+            GlowBloom = 0.08f,
+            GlowHdrThreshold = 1.0f,
+            GlowBlendMode = Godot.Environment.GlowBlendModeEnum.Additive,
+        };
+    }
+
+    const string SkyShader = @"
+shader_type sky;
+uniform vec3 neb_a : source_color = vec3(0.16, 0.06, 0.26);
+uniform vec3 neb_b : source_color = vec3(0.03, 0.12, 0.24);
+float hash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float noise(vec3 x) {
+    vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(mix(hash(i), hash(i + vec3(1,0,0)), f.x), mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y),
+               mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x), mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y), f.z);
+}
+void sky() {
+    vec3 d = EYEDIR;
+    float n = noise(d * 2.5) * 0.55 + noise(d * 6.0) * 0.3 + noise(d * 13.0) * 0.15;
+    vec3 col = mix(neb_a, neb_b, noise(d * 1.7 + 4.0)) * smoothstep(0.42, 0.95, n) * 1.4;
+    vec3 sd = d * 260.0; vec3 cell = floor(sd); float h = hash(cell);
+    vec3 f = fract(sd) - 0.5;
+    float star = step(0.975, h) * smoothstep(0.32, 0.0, length(f));
+    col += star * vec3(0.85 + 0.15 * hash(cell + 3.0), 0.9, 1.0) * (0.6 + 2.0 * hash(cell + 7.0));
+    COLOR = col;
+}";
+
+    // ------------------------------------------------------------------ Snapshots
+
+    void OnSnapshot(SystemSnapshot snap)
+    {
+        if (snap.SystemId != CurrentSystem) BuildSystem(snap.SystemId);
+        if (_snaps.Count > 0 && snap.Time <= _snaps[^1].Time) return;   // stale / out of order
+        _snaps.Add(snap);
+        if (_snaps.Count > 12) _snaps.RemoveAt(0);
+
+        double est = snap.Time - _clock;
+        // Network delay only ever makes snapshots late, so track the earliest arrival and drift down slowly.
+        if (!_haveOffset || Math.Abs(est - _offset) > 0.4) { _offset = est; _haveOffset = true; }
+        else if (est > _offset) _offset = est;
+        else _offset = _offset * 0.995 + est * 0.005;
+
+        foreach (var e in snap.Events) PlayEvent(e);
+    }
+
+    void PlayEvent(SimEvent e)
+    {
+        var pos = Assets.To3(e.Pos, 0.5f);
+        var audio = AudioManager.Instance;
+        switch (e.Kind)
+        {
+            case SimEventKind.Explosion:
+                Effects.Explosion(_fx, pos, e.Size);
+                audio?.Play3D(e.Size > 3 ? "explosion_large" : (e.ShipId % 2 == 0 ? "explosion_medium" : "explosion_small"), pos, 2, 1, 0.02f);
+                break;
+            case SimEventKind.HitShield:
+                Effects.Hit(_fx, pos, true);
+                audio?.Play3D(e.ShipId % 2 == 0 ? "hit_shield_a" : "hit_shield_b", pos, -8, 1, 0.08f);
+                break;
+            case SimEventKind.HitHull:
+                Effects.Hit(_fx, pos, false);
+                audio?.Play3D(e.ShipId % 2 == 0 ? "hit_hull_a" : "hit_hull_b", pos, -6, 1, 0.08f);
+                break;
+            case SimEventKind.JumpIn:
+            case SimEventKind.JumpOut:
+                Effects.Warp(_fx, pos, e.Size);
+                audio?.Play3D("jump", pos, -2, e.Kind == SimEventKind.JumpIn ? 1.1f : 0.9f, 0.05f);
+                break;
+            case SimEventKind.Dock:
+            case SimEventKind.Undock:
+                Effects.Dock(_fx, pos);
+                if (View != null && e.ShipId == View.ShipId) audio?.PlayUi(e.Kind == SimEventKind.Dock ? "dock" : "undock", -6);
+                break;
+        }
+    }
+
+    // ------------------------------------------------------------------ Static system content
+
+    void BuildSystem(int systemId)
+    {
+        _systemRoot?.QueueFree();
+        foreach (var v in _ships.Values) v.Root.QueueFree();
+        foreach (var p in _projectiles.Values) p.QueueFree();
+        foreach (var c in _fx.GetChildren()) c.QueueFree();
+        _ships.Clear(); _projectiles.Clear(); _seenProjectiles.Clear(); _snaps.Clear(); _spinners.Clear();
+        _haveOffset = false;
+        CurrentSystem = systemId;
+
+        var sys = Session.Galaxy.Systems[systemId];
+        _systemRoot = new Node3D { Name = "System" };
+        AddChild(_systemRoot);
+
+        // Star
+        var starColor = Assets.Rgb(sys.StarColor);
+        var star = new MeshInstance3D
+        {
+            Mesh = new SphereMesh { Radius = sys.StarRadius, Height = sys.StarRadius * 2, RadialSegments = 24, Rings = 12 },
+            MaterialOverride = Assets.Glow(starColor, 2.2f),
+        };
+        _systemRoot.AddChild(star);
+        star.Position = new Vector3(0, -30, 0);
+        var corona = new MeshInstance3D
+        {
+            Mesh = new SphereMesh { Radius = sys.StarRadius * 1.6f, Height = sys.StarRadius * 3.2f, RadialSegments = 24, Rings = 12 },
+            MaterialOverride = new StandardMaterial3D
+            {
+                ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+                BlendMode = BaseMaterial3D.BlendModeEnum.Add, AlbedoColor = new Color(starColor, 0.18f),
+            },
+        };
+        _systemRoot.AddChild(corona);
+        corona.Position = star.Position;
+        var starLight = new OmniLight3D { LightColor = starColor, LightEnergy = 1.6f, OmniRange = 900, OmniAttenuation = 0.8f };
+        _systemRoot.AddChild(starLight);
+        starLight.Position = new Vector3(0, 40, 0);
+
+        // Planets
+        foreach (var pl in sys.Planets)
+        {
+            var planet = Assets.Model("planet");
+            var pcol = Assets.Rgb(pl.Color);
+            Assets.Recolor(planet, new() { ["Planet"] = Assets.Solid(pcol, 0, 0.95f) });
+            _systemRoot.AddChild(planet);
+            planet.Position = Assets.To3(pl.Position, -pl.Radius * 0.6f);
+            planet.Scale = Vector3.One * pl.Radius;
+            planet.RotationDegrees = new Vector3(0, (float)GD.RandRange(0, 360), 15);
+            _spinners.Add(planet);
+            if (pl.Ringed)
+            {
+                var ring = Assets.Model("planet_ring");
+                Assets.Recolor(ring, new() { ["Planet"] = new StandardMaterial3D
+                {
+                    AlbedoColor = new Color(pcol.Lerp(Colors.White, 0.5f), 0.55f), Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+                    CullMode = BaseMaterial3D.CullModeEnum.Disabled, ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+                } });
+                _systemRoot.AddChild(ring);
+                ring.Position = planet.Position;
+                ring.Scale = Vector3.One * pl.Radius;
+                ring.RotationDegrees = new Vector3(18, 0, 10);
+            }
+        }
+
+        // Stations
+        foreach (var st in sys.Stations)
+        {
+            var model = Assets.Model(st.TypeId == "den" ? "pirate_den" : "station");
+            Assets.Recolor(model, new() { ["Accent"] = Assets.Solid(st.TypeId == "den" ? Assets.Pirate : Assets.SecurityColor(sys.Security), 0.4f) });
+            _systemRoot.AddChild(model);
+            model.Position = Assets.To3(st.Position, -2);
+            model.Scale = Vector3.One * 0.85f;
+            _spinners.Add(model);
+            var beacon = new OmniLight3D { LightColor = new Color(0.6f, 0.9f, 1f), LightEnergy = 1.5f, OmniRange = 45 };
+            _systemRoot.AddChild(beacon);
+            beacon.Position = Assets.To3(st.Position, 10);
+        }
+
+        // Gates face outward, toward the system they lead to.
+        foreach (var gate in sys.Gates)
+        {
+            var model = Assets.Model("jump_gate");
+            var target = Session.Galaxy.Systems[gate.TargetSystemId];
+            Assets.Recolor(model, new() { ["Accent"] = Assets.Solid(Assets.SecurityColor(target.Security), 0.5f) });
+            _systemRoot.AddChild(model);
+            model.Position = Assets.To3(gate.Position, 0);
+            model.Rotation = new Vector3(0, -MathF.Atan2(gate.Position.Y, gate.Position.X), 0);
+        }
+
+        // Asteroid fields: one MultiMesh per rock shape.
+        foreach (var field in sys.Asteroids)
+        {
+            var rng = new Rng((ulong)field.Seed);
+            for (int shape = 0; shape < 3; shape++)
+            {
+                var src = Assets.Model($"asteroid_{shape}");
+                var mesh = src.FindChildren("*", "MeshInstance3D", true, false).OfType<MeshInstance3D>().First().Mesh;
+                src.Free();
+                int count = field.Count / 3 + 1;
+                var mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = mesh, InstanceCount = count };
+                for (int i = 0; i < count; i++)
+                {
+                    var p = field.Center + rng.InCircle(field.Radius);
+                    float s = rng.Range(1.2f, 5.5f);
+                    var basis = new Basis((new Vector3(rng.NextFloat(), rng.NextFloat(), rng.NextFloat()) + new Vector3(0.01f, 0, 0)).Normalized(), rng.Range(0, 6.28f)).Scaled(Vector3.One * s);
+                    mm.SetInstanceTransform(i, new Transform3D(basis, Assets.To3(p, rng.Range(-4f, 2f))));
+                }
+                _systemRoot.AddChild(new MultiMeshInstance3D { Multimesh = mm });
+            }
+        }
+
+        // Parallax dust far below the play plane so movement reads against the background.
+        var dust = new MultiMesh
+        {
+            TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true,
+            Mesh = new QuadMesh { Size = new Vector2(1.2f, 1.2f), Material = new StandardMaterial3D
+            {
+                ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, VertexColorUseAsAlbedo = true,
+                BillboardMode = BaseMaterial3D.BillboardModeEnum.Enabled, Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+                BlendMode = BaseMaterial3D.BlendModeEnum.Add,
+            } },
+            InstanceCount = 2600,
+        };
+        var drng = new Rng((ulong)(systemId * 977 + 13));
+        for (int i = 0; i < dust.InstanceCount; i++)
+        {
+            var p = drng.InCircle(Galaxy.SystemRadius * 1.6f);
+            float depth = drng.Range(-260f, -60f);
+            float s = drng.Range(0.6f, 2.2f) * (-depth / 120f);
+            dust.SetInstanceTransform(i, new Transform3D(Basis.Identity.Scaled(Vector3.One * s), new Vector3(p.X, depth, p.Y)));
+            float b = drng.Range(0.25f, 0.9f);
+            dust.SetInstanceColor(i, new Color(b * 0.8f, b * 0.9f, b, 1));
+        }
+        _systemRoot.AddChild(new MultiMeshInstance3D { Multimesh = dust, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+    }
+
+    // ------------------------------------------------------------------ Per-frame rendering
+
+    public override void _Process(double delta)
+    {
+        _clock += delta;
+        foreach (var s in _spinners) s.RotateY((float)delta * 0.05f);
+        if (_snaps.Count == 0 || Session.Galaxy == null) return;
+
+        double serverNow = _clock + _offset;
+        double renderTime = serverNow - InterpDelay;
+        var newest = _snaps[^1];
+
+        // Find the pair of snapshots around renderTime.
+        SystemSnapshot a = _snaps[0], b = newest;
+        for (int i = _snaps.Count - 1; i > 0; i--)
+        {
+            if (_snaps[i - 1].Time <= renderTime) { a = _snaps[i - 1]; b = _snaps[i]; break; }
+        }
+        float t = b.Time > a.Time ? Mathf.Clamp((float)((renderTime - a.Time) / (b.Time - a.Time)), 0, 1.5f) : 1f;
+        var aShips = a.Ships.ToDictionary(s => s.Id);
+
+        VisibleShips.Clear();
+        LocalShip = null;
+        var alive = new HashSet<int>();
+        foreach (var sb in b.Ships)
+        {
+            alive.Add(sb.Id);
+            bool self = View != null && sb.Id == View.ShipId;
+            Vector3 pos; float heading;
+            if (self)
+            {
+                // Own ship: extrapolate from the newest snapshot to cut perceived latency.
+                var ns = newest.Ships.FirstOrDefault(x => x.Id == sb.Id);
+                float dt = (float)Math.Clamp(serverNow - newest.Time, 0, 0.2);
+                pos = Assets.To3(ns.Pos + ns.Vel * dt);
+                heading = ns.Heading;
+                LocalShip = ns;
+            }
+            else if (aShips.TryGetValue(sb.Id, out var sa))
+            {
+                pos = Assets.To3(sa.Pos).Lerp(Assets.To3(sb.Pos), t);
+                heading = Mathf.LerpAngle(sa.Heading, sb.Heading, Mathf.Min(t, 1));
+            }
+            else { pos = Assets.To3(sb.Pos); heading = sb.Heading; }
+
+            var vis = GetShipVisual(sb, self);
+            vis.Root.Position = pos;
+            // Bank into turns a little for feel.
+            float bank = Mathf.Clamp(Mathf.AngleDifference(vis.Root.Rotation.Y, -heading) * 6f, -0.5f, 0.5f);
+            vis.Root.Rotation = new Vector3(0, -heading, 0);
+            vis.Model.Rotation = new Vector3(Mathf.Lerp(vis.Model.Rotation.X, -bank, 0.15f), 0, 0);
+            vis.Trail.Emitting = sb.Thrust > 0.05f;
+            float trailScale = vis.Radius * (0.12f + sb.Thrust * 0.22f);
+            vis.Trail.ScaleAmountMin = trailScale * 0.8f;
+            vis.Trail.ScaleAmountMax = trailScale;
+            vis.Root.Visible = !(sb.WarpIn && ((int)(_clock * 20) % 2 == 0));
+            VisibleShips.Add((sb, pos));
+        }
+        foreach (var id in _ships.Keys.Where(id => !alive.Contains(id)).ToList())
+        {
+            _ships[id].Root.QueueFree();
+            _ships.Remove(id);
+        }
+
+        // Projectiles: extrapolated from the newest snapshot to the render time.
+        var live = new HashSet<int>();
+        float pdt = (float)(renderTime - newest.Time);
+        foreach (var p in newest.Projectiles)
+        {
+            live.Add(p.Id);
+            if (!_projectiles.TryGetValue(p.Id, out var mi))
+            {
+                mi = MakeProjectile(p.Kind);
+                AddChild(mi);
+                _projectiles[p.Id] = mi;
+                if (_seenProjectiles.Add(p.Id)) PlayFireSound(p);
+            }
+            var pos = Assets.To3(p.Pos + p.Vel * pdt, 0.6f);
+            mi.Position = pos;
+            var v = Assets.To3(p.Vel);
+            if (v.LengthSquared() > 0.01f) mi.Rotation = new Vector3(0, -Mathf.Atan2(v.Z, v.X), 0);
+        }
+        foreach (var id in _projectiles.Keys.Where(id => !live.Contains(id)).ToList())
+        {
+            _projectiles[id].QueueFree();
+            _projectiles.Remove(id);
+        }
+        if (_seenProjectiles.Count > 4000) _seenProjectiles.Clear();
+
+        UpdateCamera(delta);
+        UpdateMusicAndEngine();
+    }
+
+    ShipVisual GetShipVisual(ShipSnap s, bool self)
+    {
+        if (_ships.TryGetValue(s.Id, out var v) && v.Hull == s.Hull) return v;
+        if (v != null) { v.Root.QueueFree(); _ships.Remove(s.Id); }
+        var hull = Defs.Hulls[s.Hull];
+        var color = Assets.FactionColor(s.Faction, self);
+        v = new ShipVisual { Root = new Node3D(), Hull = s.Hull, Radius = hull.Radius };
+        v.Model = Assets.ShipModel(hull.Model, color);
+        v.Root.AddChild(v.Model);
+        v.Trail = Effects.EngineTrail(color, hull.Radius);
+        v.Root.AddChild(v.Trail);
+        v.Trail.Position = new Vector3(-hull.Radius * 0.95f, 0, 0);
+        if (self)
+        {
+            var light = new OmniLight3D { LightColor = new Color(0.7f, 0.85f, 1f), LightEnergy = 0.5f, OmniRange = 14 };
+            v.Root.AddChild(light);
+            light.Position = new Vector3(0, 8, 0);
+        }
+        AddChild(v.Root);
+        _ships[s.Id] = v;
+        return v;
+    }
+
+    MeshInstance3D MakeProjectile(byte kind)
+    {
+        var c = Assets.WeaponColor(kind);
+        var m = kind < Defs.Modules.Length ? Defs.Modules[kind] : null;
+        float len = m == null ? 1.5f : Mathf.Clamp(m.ProjectileSpeed / 70f, 1.2f, 3.8f);
+        float width = m != null && (m.Size == SlotSize.M || m.Homing) ? 0.5f : 0.3f;
+        return new MeshInstance3D
+        {
+            Mesh = new BoxMesh { Size = new Vector3(len, width, width) },
+            MaterialOverride = Assets.Glow(c, 3.5f),
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+        };
+    }
+
+    void PlayFireSound(ProjectileSnap p)
+    {
+        if (p.Kind >= Defs.Modules.Length) return;
+        var pos = Assets.To3(p.Pos);
+        var a = AudioManager.Instance;
+        switch (Defs.Modules[p.Kind].Id)
+        {
+            case "pulse_laser": a?.Play3D(p.Id % 2 == 0 ? "laser_small_a" : "laser_small_b", pos, -10, 1, 0.06f); break;
+            case "autocannon": a?.Play3D("cannon", pos, -12, 1.2f, 0.07f); break;
+            case "heavy_laser": a?.Play3D("laser_heavy", pos, -7, 1, 0.1f); break;
+            case "railgun": a?.Play3D("laser_heavy", pos, -5, 0.6f, 0.1f); break;
+            case "missile_rack": a?.Play3D("missile", pos, -6, 1, 0.1f); break;
+            default: a?.Play3D("turret", pos, -14, 1, 0.09f); break;
+        }
+    }
+
+    void UpdateCamera(double delta)
+    {
+        if (LocalShip is { } me) _camTarget = _camTarget.Lerp(Assets.To3(me.Pos) + Assets.To3(me.Vel) * 0.25f, 1f - Mathf.Exp(-(float)delta * 6f));
+        else if (View != null && View.DockedStationId >= 0)
+            _camTarget = Assets.To3(Session.Galaxy.StationById(View.DockedStationId).Position);
+        Camera.Position = _camTarget + CameraOffset * _zoom;
+        Camera.LookAt(_camTarget, Vector3.Up);
+    }
+
+    void UpdateMusicAndEngine()
+    {
+        var audio = AudioManager.Instance;
+        if (audio == null) return;
+        bool combat = false;
+        if (LocalShip is { } me && View != null)
+        {
+            bool wanted = View.Wanted.ContainsKey(CurrentSystem);
+            foreach (var (s, _) in VisibleShips)
+            {
+                if (s.Id == me.Id) continue;
+                bool threat = s.Faction == Faction.Pirate || (wanted && s.Faction == Faction.Patrol);
+                if (threat && System.Numerics.Vector2.Distance(s.Pos, me.Pos) < 220) { combat = true; break; }
+            }
+            audio.SetEngine(me.Thrust, true);
+        }
+        else audio.SetEngine(0, false);
+        audio.SetMood(combat ? MusicMood.Combat : MusicMood.Explore);
+    }
+
+    // ------------------------------------------------------------------ Input
+
+    public override void _UnhandledInput(InputEvent e)
+    {
+        if (e is InputEventMouseMotion or InputEventMouseButton or InputEventKey) UsingGamepad = false;
+        if (e is InputEventJoypadButton || (e is InputEventJoypadMotion jm && Mathf.Abs(jm.AxisValue) > 0.3f)) UsingGamepad = true;
+        if (InputBlocked) return;
+        if (e.IsActionPressed("zoom_in")) _zoom = Mathf.Clamp(_zoom - 0.1f, 0.55f, 1.7f);
+        if (e.IsActionPressed("zoom_out")) _zoom = Mathf.Clamp(_zoom + 0.1f, 0.55f, 1.7f);
+        if (e.IsActionPressed("interact")) Session.SendCommand(new Command(CommandType.Interact));
+    }
+
+    public override void _PhysicsProcess(double delta)
+    {
+        if (View == null || View.Dead || View.DockedStationId >= 0) return;
+        if (Autopilot?.Invoke() is { } auto) { Session.SendInput(auto); return; }
+        var input = new ShipInput();
+        var me = LocalShip;
+        var shipPos = me?.Pos ?? System.Numerics.Vector2.Zero;
+        if (!InputBlocked)
+        {
+            var mv = Input.GetVector("move_left", "move_right", "move_up", "move_down");
+            input.Move = new System.Numerics.Vector2(mv.X, mv.Y);
+            input.Fire = Input.IsActionPressed("fire");
+            input.Boost = Input.IsActionPressed("boost");
+        }
+        var stick = new Vector2(Input.GetJoyAxis(0, JoyAxis.RightX), Input.GetJoyAxis(0, JoyAxis.RightY));
+        if (stick.Length() > 0.3f) { _lastAimDir = stick.Normalized(); UsingGamepad = true; }
+        if (UsingGamepad)
+            input.Aim = shipPos + new System.Numerics.Vector2(_lastAimDir.X, _lastAimDir.Y) * 40f;
+        else
+        {
+            var mouse = GetViewport().GetMousePosition();
+            var from = Camera.ProjectRayOrigin(mouse);
+            var dir = Camera.ProjectRayNormal(mouse);
+            if (Mathf.Abs(dir.Y) > 1e-4f)
+            {
+                float k = -from.Y / dir.Y;
+                var hit = from + dir * k;
+                input.Aim = new System.Numerics.Vector2(hit.X, hit.Z);
+                var d = input.Aim - shipPos;
+                if (d.LengthSquared() > 0.01f) _lastAimDir = new Vector2(d.X, d.Y).Normalized();
+            }
+        }
+        Session.SendInput(input);
+    }
+
+    /// <summary>Screen position of a sim point, or null when behind the camera.</summary>
+    public Vector2? ScreenPos(System.Numerics.Vector2 p, float y = 0)
+    {
+        var v = Assets.To3(p, y);
+        if (Camera.IsPositionBehind(v)) return null;
+        return Camera.UnprojectPosition(v);
+    }
+}

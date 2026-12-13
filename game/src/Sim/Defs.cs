@@ -115,20 +115,20 @@ public static class Defs
     {
         // Fixed forward weapons
         new("pulse_laser", "Pulse Laser", SlotType.Weapon, SlotSize.S, 1500, PowerDraw: 2,
-            Damage: 9, FireInterval: 0.22f, ProjectileSpeed: 170, Range: 130, HeatPerShot: 4, DamageType: DamageType.Energy),
+            Damage: 9, FireInterval: 0.22f, ProjectileSpeed: 170, Range: 88, HeatPerShot: 4, DamageType: DamageType.Energy),
         new("autocannon", "Autocannon", SlotType.Weapon, SlotSize.S, 1800, PowerDraw: 1,
-            Damage: 7, FireInterval: 0.14f, ProjectileSpeed: 150, Range: 115, HeatPerShot: 2.6f, DamageType: DamageType.Kinetic),
+            Damage: 7, FireInterval: 0.14f, ProjectileSpeed: 150, Range: 78, HeatPerShot: 2.6f, DamageType: DamageType.Kinetic),
         new("heavy_laser", "Heavy Laser", SlotType.Weapon, SlotSize.M, 6500, PowerDraw: 5,
-            Damage: 26, FireInterval: 0.55f, ProjectileSpeed: 190, Range: 160, HeatPerShot: 12, DamageType: DamageType.Energy),
+            Damage: 26, FireInterval: 0.55f, ProjectileSpeed: 190, Range: 108, HeatPerShot: 12, DamageType: DamageType.Energy),
         new("railgun", "Railgun", SlotType.Weapon, SlotSize.M, 7800, PowerDraw: 4,
-            Damage: 34, FireInterval: 0.9f, ProjectileSpeed: 260, Range: 190, HeatPerShot: 15, DamageType: DamageType.Kinetic),
+            Damage: 34, FireInterval: 0.9f, ProjectileSpeed: 260, Range: 125, HeatPerShot: 15, DamageType: DamageType.Kinetic),
         new("missile_rack", "Missile Rack", SlotType.Weapon, SlotSize.M, 8800, PowerDraw: 2,
-            Damage: 40, FireInterval: 1.6f, ProjectileSpeed: 85, Range: 170, HeatPerShot: 8, DamageType: DamageType.Explosive, Homing: true),
+            Damage: 40, FireInterval: 1.6f, ProjectileSpeed: 85, Range: 115, HeatPerShot: 8, DamageType: DamageType.Explosive, Homing: true),
         // Turrets (auto-targeting)
         new("point_turret", "Point Turret", SlotType.Turret, SlotSize.S, 2600, PowerDraw: 2,
-            Damage: 5, FireInterval: 0.35f, ProjectileSpeed: 160, Range: 95, HeatPerShot: 1.5f, DamageType: DamageType.Kinetic),
+            Damage: 5, FireInterval: 0.35f, ProjectileSpeed: 160, Range: 66, HeatPerShot: 1.5f, DamageType: DamageType.Kinetic),
         new("beam_turret", "Beam Turret", SlotType.Turret, SlotSize.S, 4200, PowerDraw: 3,
-            Damage: 8, FireInterval: 0.5f, ProjectileSpeed: 200, Range: 110, HeatPerShot: 3, DamageType: DamageType.Energy),
+            Damage: 8, FireInterval: 0.5f, ProjectileSpeed: 200, Range: 76, HeatPerShot: 3, DamageType: DamageType.Energy),
         // Shields
         new("shield_s", "Light Shield", SlotType.Shield, SlotSize.S, 1200, PowerDraw: 2,
             ShieldCapacity: 70, ShieldRegen: 9, ShieldDelay: 3f),

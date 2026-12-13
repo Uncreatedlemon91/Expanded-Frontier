@@ -168,7 +168,7 @@ public sealed class PlayerView
             PlayerId = p.Id, Name = p.Name, Credits = p.Credits, SystemId = s.SystemId, ShipId = s.Id,
             DockedStationId = p.DockedStationId, Dead = p.Dead, RespawnTimer = p.RespawnTimer, Day = w.Day,
             HullId = s.Fitting.HullId, Modules = (string[])s.Fitting.Modules.Clone(),
-            Hull = s.HullHp, HullMax = s.Stats.HullMax, Shield = s.Shield, ShieldMax = s.Stats.ShieldMax,
+            Hull = MathF.Max(0, s.HullHp), HullMax = s.Stats.HullMax, Shield = s.Shield, ShieldMax = s.Stats.ShieldMax,
             Heat = s.Heat, HeatCap = s.Stats.HeatCapacity, PowerDraw = s.Stats.PowerDraw, PowerOut = s.Stats.PowerOutput,
             MaxSpeed = s.Stats.MaxSpeed, Overheated = s.Overheated, Cargo = new Dictionary<string, int>(s.Cargo), CargoCap = s.Stats.Cargo,
             Bounty = p.Bounty, Wanted = new Dictionary<int, float>(p.Wanted),

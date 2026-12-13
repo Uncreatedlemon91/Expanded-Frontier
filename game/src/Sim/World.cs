@@ -314,7 +314,7 @@ public sealed class World
         s.Heading = MathF.Atan2(dir.Y, dir.X);
         s.Input = default;
         s.Input.Aim = s.Pos + dir * 10;
-        s.WarpInTimer = 1.0f;
+        s.WarpInTimer = 2.5f;   // brief launch protection so a camped station can still be escaped
         s.Dead = false;
         p.DockedStationId = -1;
         Systems[st.SystemId].Add(s);

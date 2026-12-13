@@ -89,7 +89,7 @@ public partial class Hud : Control
         {
             var st = sys.Stations.FirstOrDefault(s => System.Numerics.Vector2.Distance(s.Position, me.Pos) < Defs.DockRange);
             var gate = sys.Gates.FirstOrDefault(x => System.Numerics.Vector2.Distance(x.Position, me.Pos) < Defs.GateRange);
-            string key = Game.UsingGamepad ? "[A]" : "[E]";
+            string key = Game.UsingGamepad ? "[B]" : "[E]";
             if (st != null) _prompt.Text = $"{key} Dock at {st.Name}";
             else if (gate != null) _prompt.Text = $"{key} Jump to {g.Systems[gate.TargetSystemId].Name} ({g.Systems[gate.TargetSystemId].Security})";
         }
@@ -134,6 +134,7 @@ public partial class Hud : Control
             DrawRect(new Rect2(origin + new Vector2(0, 5), new Vector2(w * s.HullFrac, 4)), s.HullFrac > 0.35f ? UiTheme.Good : UiTheme.Bad);
         }
 
+        DrawLeadMarker(v);
         DrawStatusBars(v);
         DrawRadar(v, sys);
         if (!Game.UsingGamepad && Game.LocalShip != null) DrawCrosshair();
@@ -150,9 +151,9 @@ public partial class Hud : Control
     {
         var size = GetViewportRect().Size;
         float w = 420, h = 14;
-        var origin = new Vector2(size.X / 2 - w / 2, size.Y - 120);
+        var origin = new Vector2(size.X / 2 - w / 2, size.Y - 142);
         var bg = UiTheme.Box(UiTheme.Bg, new Color(UiTheme.Accent, 0.35f));
-        DrawStyleBox(bg, new Rect2(origin - new Vector2(14, 12), new Vector2(w + 28, 3 * (h + 8) + 18)));
+        DrawStyleBox(bg, new Rect2(origin - new Vector2(14, 12), new Vector2(w + 28, 4 * (h + 8) + 18)));
         var font = ThemeDB.FallbackFont;
         void Bar(int row, string name, float frac, Color c, string text)
         {
@@ -166,7 +167,67 @@ public partial class Hud : Control
         Bar(1, "HULL", v.Hull / v.HullMax, v.Hull / v.HullMax > 0.35f ? new Color(0.35f, 0.85f, 0.5f) : UiTheme.Bad, $"{v.Hull:0}/{v.HullMax:0}");
         bool flash = v.Overheated && ((int)(_clock * 6) % 2 == 0);
         Bar(2, "HEAT", v.HeatCap > 0 ? v.Heat / v.HeatCap : 0, flash ? Colors.White : new Color(1f, 0.45f, 0.2f),
-            v.Overheated ? "OVERHEATED — weapons offline" : $"{v.Heat:0}/{v.HeatCap:0}   ·   power {v.PowerDraw:0}/{v.PowerOut:0}");
+            v.Overheated ? "OVERHEATED — weapons and boost offline" : $"{v.Heat:0}/{v.HeatCap:0}   ·   power {v.PowerDraw:0}/{v.PowerOut:0}");
+        DrawSpeedGauge(v, origin + new Vector2(0, 3 * (h + 8)), w, h);
+    }
+
+    /// <summary>Set throttle vs actual speed (GDD §8.1). The scale runs to the boost max, with a tick at the normal max.</summary>
+    void DrawSpeedGauge(PlayerView v, Vector2 o, float w, float h)
+    {
+        if (Game.LocalShip is not { } me || v.MaxSpeed <= 0) return;
+        var font = ThemeDB.FallbackFont;
+        float boostMax = v.MaxSpeed * Defs.BoostSpeedMultiplier;
+        float left = o.X + 70, barW = w - 70;
+        float X(float speed) => left + barW * Mathf.Clamp(speed / boostMax, 0, 1);
+        var fwd = new System.Numerics.Vector2(Mathf.Cos(me.Heading), Mathf.Sin(me.Heading));
+        float speed = me.Vel.Length();
+        float forward = System.Numerics.Vector2.Dot(me.Vel, fwd);
+
+        DrawRect(new Rect2(left, o.Y, barW, h), new Color(0, 0, 0, 0.5f));
+        DrawRect(new Rect2(left, o.Y, X(speed) - left, h), me.Boosting ? new Color(1f, 0.75f, 0.3f) : new Color(0.55f, 0.8f, 0.95f, 0.85f));
+        DrawLine(new Vector2(X(v.MaxSpeed), o.Y - 2), new Vector2(X(v.MaxSpeed), o.Y + h + 2), new Color(1, 1, 1, 0.5f), 1);
+        float set = Game.Throttle * v.MaxSpeed;
+        float sx = X(Mathf.Abs(set));
+        var setCol = Game.Throttle < 0 ? UiTheme.Bad : UiTheme.Accent;
+        DrawColoredPolygon(new[] { new Vector2(sx, o.Y + h + 1), new Vector2(sx - 5, o.Y + h + 7), new Vector2(sx + 5, o.Y + h + 7) }, setCol);
+        DrawLine(new Vector2(sx, o.Y), new Vector2(sx, o.Y + h), setCol, 2);
+
+        DrawString(font, o + new Vector2(0, h - 2), "SPEED", HorizontalAlignment.Left, -1, 13, UiTheme.Dim);
+        string setText = Game.Throttle < -0.01f ? $"reverse {-set:0}" : Game.Throttle < 0.01f ? "stop" : $"{set:0}";
+        string state = me.Boosting ? "   ·   BOOST" : forward < -0.5f ? "   ·   backing" : "";
+        DrawString(font, new Vector2(left + 6, o.Y + h - 2), $"{speed:0} / set {setText}   ·   max {v.MaxSpeed:0}{state}", HorizontalAlignment.Left, -1, 12, Colors.White);
+    }
+
+    /// <summary>
+    /// Lead indicator (GDD §8.2): where to point the nose so the primary gun's shots meet the target. The target is the
+    /// ship nearest the aim point, or else the nearest threat in range.
+    /// </summary>
+    void DrawLeadMarker(PlayerView v)
+    {
+        if (Game.LocalShip is not { } me || v.Modules == null) return;
+        var gun = v.Modules.Where(m => m != null).Select(m => Defs.ModuleById[m]).FirstOrDefault(m => m.Slot == SlotType.Weapon);
+        if (gun == null) return;
+        bool wanted = v.Wanted.ContainsKey(v.SystemId);
+        ShipSnap? target = null;
+        float best = float.MaxValue;
+        foreach (var (s, _) in Game.VisibleShips)
+        {
+            if (s.Id == me.Id || s.WarpIn) continue;
+            float toAim = System.Numerics.Vector2.Distance(s.Pos, Game.AimPoint);
+            float toMe = System.Numerics.Vector2.Distance(s.Pos, me.Pos);
+            bool threat = s.Faction == Faction.Pirate || (wanted && s.Faction == Faction.Patrol);
+            float score = toAim < 25 ? toAim : threat && toMe < gun.Range * 1.6f ? 100 + toMe : float.MaxValue;
+            if (score < best) { best = score; target = s; }
+        }
+        if (target is not { } t) return;
+        var lead = Combat.LeadPoint(me.Pos, t.Pos, t.Vel - me.Vel * 0.6f, gun.ProjectileSpeed);
+        if (Game.ScreenPos(t.Pos) is not { } tp || Game.ScreenPos(lead) is not { } lp) return;
+        bool inRange = System.Numerics.Vector2.Distance(me.Pos, t.Pos) <= gun.Range;
+        var col = new Color(inRange ? UiTheme.Accent : UiTheme.Dim, 0.9f);
+        DrawArc(tp, 16, 0, Mathf.Tau, 24, new Color(col, 0.5f), 1.2f);
+        DrawDashedLine(tp, lp, new Color(col, 0.45f), 1.2f, 4);
+        DrawColoredPolygon(new[] { lp + new Vector2(0, -7), lp + new Vector2(7, 0), lp + new Vector2(0, 7), lp + new Vector2(-7, 0) }, new Color(col, 0.25f));
+        DrawPolyline(new[] { lp + new Vector2(0, -7), lp + new Vector2(7, 0), lp + new Vector2(0, 7), lp + new Vector2(-7, 0), lp + new Vector2(0, -7) }, col, 1.5f);
     }
 
     void DrawRadar(PlayerView v, StarSystem sys)

@@ -14,7 +14,7 @@ namespace ExpandedFrontier.Net;
 public partial class GameSession : Node
 {
     public const int DefaultPort = 24680;
-    public const int ProtocolVersion = 1;
+    public const int ProtocolVersion = 2;
     public const int MaxPlayers = 8;
     const float ViewInterval = 0.2f;
     const float AutosaveInterval = 120f;
@@ -244,7 +244,7 @@ public partial class GameSession : Node
         if (IsHost) { if (LocalPlayerId >= 0) World.SetInput(LocalPlayerId, input); return; }
         if (!_clientConnected) return;
         int flags = (input.Fire ? 1 : 0) | (input.Boost ? 2 : 0);
-        RpcId(1, MethodName.RpcInput, input.Move.X, input.Move.Y, input.Aim.X, input.Aim.Y, flags);
+        RpcId(1, MethodName.RpcInput, input.Throttle, input.Strafe, input.Aim.X, input.Aim.Y, flags);
     }
 
     public void SendCommand(Command c)
@@ -308,13 +308,13 @@ public partial class GameSession : Node
     }
 
     [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.UnreliableOrdered, TransferChannel = 2)]
-    void RpcInput(float mx, float my, float ax, float ay, int flags)
+    void RpcInput(float throttle, float strafe, float ax, float ay, int flags)
     {
         if (!IsHost || !_peerToPlayer.TryGetValue(Multiplayer.GetRemoteSenderId(), out var pid)) return;
-        if (!float.IsFinite(mx) || !float.IsFinite(my) || !float.IsFinite(ax) || !float.IsFinite(ay)) return;
+        if (!float.IsFinite(throttle) || !float.IsFinite(strafe) || !float.IsFinite(ax) || !float.IsFinite(ay)) return;
         World.SetInput(pid, new ShipInput
         {
-            Move = new System.Numerics.Vector2(mx, my), Aim = new System.Numerics.Vector2(ax, ay),
+            Throttle = throttle, Strafe = strafe, Aim = new System.Numerics.Vector2(ax, ay),
             Fire = (flags & 1) != 0, Boost = (flags & 2) != 0,
         });
     }

@@ -16,7 +16,7 @@ public struct ShipSnap
     public Faction Faction;
     public Vector2 Pos, Vel;
     public float Heading;
-    public float ShieldFrac, HullFrac, Thrust;
+    public float ShieldFrac, HullFrac, Thrust, SideThrust;
     public bool Boosting, WarpIn, Overheated;
     public string Name;
 }
@@ -47,7 +47,7 @@ public sealed class SystemSnapshot
                 Id = s.Id, PlayerId = s.PlayerId, Hull = (byte)Array.IndexOf(Defs.Hulls, s.Fitting.Hull), Faction = s.Faction,
                 Pos = s.Pos, Vel = s.Vel, Heading = s.Heading,
                 ShieldFrac = s.Stats.ShieldMax > 0 ? s.Shield / s.Stats.ShieldMax : 0, HullFrac = s.HullHp / s.Stats.HullMax,
-                Thrust = s.Thrust, Boosting = s.Boosting, WarpIn = s.WarpInTimer > 0, Overheated = s.Overheated, Name = s.Name,
+                Thrust = s.Thrust, SideThrust = s.SideThrust, Boosting = s.Boosting, WarpIn = s.WarpInTimer > 0, Overheated = s.Overheated, Name = s.Name,
             });
         }
         foreach (var p in sys.Projectiles)
@@ -68,6 +68,7 @@ public sealed class SystemSnapshot
             bw.Write(s.Pos.X); bw.Write(s.Pos.Y); bw.Write(s.Vel.X); bw.Write(s.Vel.Y); bw.Write(s.Heading);
             bw.Write((byte)(Math.Clamp(s.ShieldFrac, 0, 1) * 255)); bw.Write((byte)(Math.Clamp(s.HullFrac, 0, 1) * 255));
             bw.Write((byte)(Math.Clamp(s.Thrust, 0, 2.5f) * 100));
+            bw.Write((sbyte)(Math.Clamp(s.SideThrust, -1, 1) * 127));
             bw.Write((byte)((s.Boosting ? 1 : 0) | (s.WarpIn ? 2 : 0) | (s.Overheated ? 4 : 0)));
             bw.Write(s.Name ?? "");
         }
@@ -98,6 +99,7 @@ public sealed class SystemSnapshot
                 Id = br.ReadInt32(), PlayerId = br.ReadInt32(), Hull = br.ReadByte(), Faction = (Faction)br.ReadByte(),
                 Pos = new Vector2(br.ReadSingle(), br.ReadSingle()), Vel = new Vector2(br.ReadSingle(), br.ReadSingle()),
                 Heading = br.ReadSingle(), ShieldFrac = br.ReadByte() / 255f, HullFrac = br.ReadByte() / 255f, Thrust = br.ReadByte() / 100f,
+                SideThrust = br.ReadSByte() / 127f,
             };
             byte flags = br.ReadByte();
             s.Boosting = (flags & 1) != 0; s.WarpIn = (flags & 2) != 0; s.Overheated = (flags & 4) != 0;

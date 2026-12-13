@@ -77,6 +77,52 @@ public sealed class StarSystem
     public List<Station> Stations = new();
     public List<Gate> Gates = new();
     public List<AsteroidField> Asteroids = new();
+
+    List<Rock> _rocks;
+    /// <summary>
+    /// Every asteroid in the system, solid for collisions (GDD §8.1). Derived from the field seeds, so it is identical
+    /// on every machine. Rocks that would block a station or gate approach are left out.
+    /// </summary>
+    public List<Rock> Rocks => _rocks ??= BuildRocks();
+
+    List<Rock> BuildRocks()
+    {
+        var list = new List<Rock>();
+        foreach (var field in Asteroids)
+        {
+            var rng = new Rng((ulong)field.Seed);
+            for (int shape = 0; shape < 3; shape++)
+            {
+                int count = field.Count / 3 + 1;
+                for (int i = 0; i < count; i++)
+                {
+                    var rock = new Rock
+                    {
+                        Shape = shape,
+                        Pos = field.Center + rng.InCircle(field.Radius),
+                        Size = rng.Range(1.2f, 5.5f),
+                        Axis = new Vector3(rng.NextFloat() + 0.01f, rng.NextFloat(), rng.NextFloat()),
+                        Angle = rng.Range(0, 6.28f),
+                        Depth = rng.Range(-4f, 2f),
+                    };
+                    rock.Radius = rock.Size * 0.85f;
+                    bool blocks = Stations.Any(st => Vector2.Distance(st.Position, rock.Pos) < 36 + rock.Radius)
+                               || Gates.Any(g => Vector2.Distance(g.Position, rock.Pos) < 40 + rock.Radius);
+                    if (!blocks) list.Add(rock);
+                }
+            }
+        }
+        return list;
+    }
+}
+
+/// <summary>One asteroid: where it is, how big, and how the view should orient it.</summary>
+public sealed class Rock
+{
+    public int Shape;
+    public Vector2 Pos;
+    public float Size, Radius, Angle, Depth;
+    public Vector3 Axis;
 }
 
 /// <summary>The static layout of the galaxy. Regenerated identically from the seed on every machine.</summary>

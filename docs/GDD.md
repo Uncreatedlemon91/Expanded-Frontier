@@ -395,11 +395,11 @@ Gamepad scheme **[Decided: triggers as throttle]**.
 
 Goal: prove the core feel and loop is fun, **and that it works networked**, before building the deep simulation.
 
-> **Status: M1 playable build done.** See `docs/DEVELOPMENT.md` for what is in it and which simplifications are left for later milestones.
+> **Status: M1 playable build done, now with the sim-lite flight model from §8.1.** See `docs/DEVELOPMENT.md` for what is in it and which simplifications are left for later milestones.
 
 **In scope**
 - 3–6 hand-placed or simply generated systems connected by hyperlanes
-- Flight with nose-aimed guns and auto-turrets, mouse + keyboard and gamepad (M1 shipped arcade flight; the sim-lite model in §8.1 replaces it as the next task)
+- Sim-lite flight (§8.1) with nose-aimed guns and auto-turrets, mouse + keyboard and gamepad
 - Shields + hull, destruction, simple respawn (death and legacy come later)
 - 2–3 player hulls, a small module set using slots + power/heat
 - Docking at stations: market (buy/sell), shipyard/outfitter, repair

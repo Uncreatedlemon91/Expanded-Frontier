@@ -49,20 +49,53 @@ public static class Combat
     {
         var st = s.Stats;
 
-        // --- Movement (arcade: velocity eases toward the desired velocity, stops when input is released) ---
-        var move = s.Input.Move;
-        if (move.LengthSquared() > 1f) move = Vector2.Normalize(move);
-        bool boost = s.Input.Boost && !s.Overheated && move.LengthSquared() > 0.01f;
+        // --- Rotation: the nose turns toward the aim point with angular inertia (GDD §8.1) ---
+        float maxTurn = s.MaxTurnRate;
+        float angAcc = maxTurn * Defs.AngularAccelFactor;
+        float wantAngVel = 0;
+        var toAim = s.Input.Aim - s.Pos;
+        if (toAim.LengthSquared() > 0.25f)
+        {
+            float diff = WrapAngle(MathF.Atan2(toAim.Y, toAim.X) - s.Heading);
+            // Fastest spin that can still stop on the target heading, eased in proportionally at the end.
+            float mag = MathF.Min(maxTurn, MathF.Min(MathF.Sqrt(2 * angAcc * MathF.Abs(diff)), MathF.Abs(diff) * 10f));
+            wantAngVel = MathF.Sign(diff) * mag;
+        }
+        s.AngVel = MoveToward(s.AngVel, wantAngVel, angAcc * dt);
+        s.Heading = WrapAngle(s.Heading + s.AngVel * dt);
+
+        // --- Translation: Newtonian, with the flight assist firing thrusters to hold the set speed ---
+        var fwd = s.Forward;
+        var right = s.Right;
+        float accel = s.MainAccel;
+        bool boost = s.Input.Boost && !s.Overheated;
         s.Boosting = boost;
-        float maxSpeed = st.MaxSpeed * (boost ? Defs.BoostSpeedMultiplier : 1f);
-        var desired = move * maxSpeed;
-        float accel = st.Accel * (boost ? 1.6f : 1f);
-        var dv = desired - s.Vel;
-        float dvLen = dv.Length();
-        float step = accel * dt;
-        s.Vel = dvLen <= step ? desired : s.Vel + dv / dvLen * step;
+        float throttle = Math.Clamp(float.IsFinite(s.Input.Throttle) ? s.Input.Throttle : 0, Defs.MinThrottle, 1f);
+        float strafe = Math.Clamp(float.IsFinite(s.Input.Strafe) ? s.Input.Strafe : 0, -1f, 1f);
+
+        float vFwd = Vector2.Dot(s.Vel, fwd);
+        float vSide = Vector2.Dot(s.Vel, right);
+        float wantFwd = boost ? s.BoostMaxSpeed : throttle * st.MaxSpeed;
+        float wantSide = strafe * st.MaxSpeed * 0.6f;      // assist cancels drift unless the pilot strafes
+
+        float fwdMax = accel * (boost ? Defs.BoostThrustMultiplier : 1f);
+        float revMax = accel * Defs.ReverseThrustRatio;
+        float latMax = accel * Defs.LateralThrustRatio;
+        float aFwd = Math.Clamp((wantFwd - vFwd) / dt, -revMax, fwdMax);
+        float aSide = Math.Clamp((wantSide - vSide) / dt, -latMax, latMax);
+
+        float speedBefore = s.Vel.Length();
+        s.Vel += (fwd * aFwd + right * aSide) * dt;
+
+        // Hard caps: never past the boost max; when not boosting, ease back down to the normal max.
+        float limit = boost ? s.BoostMaxSpeed
+                            : MathF.Min(s.BoostMaxSpeed, MathF.Max(st.MaxSpeed, speedBefore - accel * Defs.OverspeedDecel * dt));
+        float speed = s.Vel.Length();
+        if (speed > limit) s.Vel *= limit / speed;
+
         s.Pos += s.Vel * dt;
-        s.Thrust = Math.Clamp(move.Length() * (boost ? 1.5f : 1f), 0, 1.5f);
+        s.Thrust = aFwd > 0 ? Math.Clamp(aFwd / accel, 0, 1.5f) : 0;
+        s.SideThrust = aSide / latMax;
 
         // Soft system boundary.
         float d = s.Pos.Length();
@@ -72,16 +105,6 @@ public static class Combat
             s.Pos = n * BoundaryRadius;
             float outward = Vector2.Dot(s.Vel, n);
             if (outward > 0) s.Vel -= n * outward;
-        }
-
-        // --- Nose turns toward the aim point (GDD §8.2: nose-aimed) ---
-        var toAim = s.Input.Aim - s.Pos;
-        if (toAim.LengthSquared() > 0.25f)
-        {
-            float want = MathF.Atan2(toAim.Y, toAim.X);
-            float diff = WrapAngle(want - s.Heading);
-            float maxTurn = st.TurnRate * dt;
-            s.Heading = WrapAngle(s.Heading + Math.Clamp(diff, -maxTurn, maxTurn));
         }
 
         // --- Heat ---
@@ -216,6 +239,87 @@ public static class Combat
         float len2 = ab.LengthSquared();
         float t = len2 > 0 ? Math.Clamp(Vector2.Dot(c - a, ab) / len2, 0, 1) : 0;
         return Vector2.DistanceSquared(a + ab * t, c) <= r * r;
+    }
+
+    public static float MoveToward(float from, float to, float maxDelta) =>
+        MathF.Abs(to - from) <= maxDelta ? to : from + MathF.Sign(to - from) * maxDelta;
+
+    // ------------------------------------------------------------------ Collisions (GDD §8.1: bounce + damage by speed)
+
+    /// <summary>Resolves ship-vs-ship, ship-vs-station and ship-vs-asteroid contacts after everything has moved.</summary>
+    public static void Collide(World w, SystemState sys)
+    {
+        var def = w.Galaxy.Systems[sys.SystemId];
+        var ships = sys.Ships;
+        for (int i = 0; i < ships.Count; i++)
+        {
+            var a = ships[i];
+            if (a.Dead) continue;
+            float ra = a.Fitting.Hull.Radius;
+
+            for (int j = i + 1; j < ships.Count; j++)
+            {
+                var b = ships[j];
+                if (b.Dead) continue;
+                float r = ra + b.Fitting.Hull.Radius;
+                var delta = a.Pos - b.Pos;
+                float d2 = delta.LengthSquared();
+                if (d2 >= r * r) continue;
+                float dist = MathF.Sqrt(d2);
+                var n = dist > 1e-4f ? delta / dist : Vector2.UnitX;   // from b to a
+                ShipShip(w, a, b, n, r - dist);
+            }
+
+            foreach (var st in def.Stations)
+                Static(w, a, st.Position, Defs.StationCollisionRadius);
+            foreach (var rock in def.Rocks)
+                Static(w, a, rock.Pos, rock.Radius);
+        }
+    }
+
+    static void ShipShip(World w, Ship a, Ship b, Vector2 n, float penetration)
+    {
+        float ma = a.TotalMass, mb = b.TotalMass;
+        float inv = 1 / ma + 1 / mb;
+        // Push apart in proportion to the other's mass.
+        a.Pos += n * (penetration * (1 / ma) / inv);
+        b.Pos -= n * (penetration * (1 / mb) / inv);
+
+        float vn = Vector2.Dot(a.Vel - b.Vel, n);
+        if (vn >= 0) return;   // already separating
+        float jImpulse = -(1 + Defs.CollisionRestitution) * vn / inv;
+        a.Vel += n * (jImpulse / ma);
+        b.Vel -= n * (jImpulse / mb);
+
+        float impact = -vn;
+        if (impact <= Defs.CollisionSafeSpeed) return;
+        float baseDmg = (impact - Defs.CollisionSafeSpeed) * Defs.CollisionDamagePerSpeed;
+        // Who rammed whom: a ship is blamed for the other's damage only if it supplied at least half the closing speed.
+        float aApproach = Vector2.Dot(a.Vel - n * (jImpulse / ma), -n);   // pre-impulse velocities
+        float bApproach = Vector2.Dot(b.Vel + n * (jImpulse / mb), n);
+        var contact = b.Pos + n * b.Fitting.Hull.Radius;
+        if (a.WarpInTimer <= 0)
+            w.ApplyDamage(a, baseDmg * 2 * mb / (ma + mb), DamageType.Kinetic, bApproach >= impact * 0.5f ? b.Id : -1, contact);
+        if (b.WarpInTimer <= 0 && !b.Dead)
+            w.ApplyDamage(b, baseDmg * 2 * ma / (ma + mb), DamageType.Kinetic, aApproach >= impact * 0.5f ? a.Id : -1, contact);
+    }
+
+    static void Static(World w, Ship s, Vector2 center, float radius)
+    {
+        if (s.Dead) return;
+        float r = radius + s.Fitting.Hull.Radius;
+        var delta = s.Pos - center;
+        float d2 = delta.LengthSquared();
+        if (d2 >= r * r) return;
+        float dist = MathF.Sqrt(d2);
+        var n = dist > 1e-4f ? delta / dist : Vector2.UnitX;
+        s.Pos = center + n * r;
+        float vn = Vector2.Dot(s.Vel, n);
+        if (vn >= 0) return;
+        s.Vel -= n * ((1 + Defs.CollisionRestitution) * vn);
+        float impact = -vn;
+        if (impact > Defs.CollisionSafeSpeed && s.WarpInTimer <= 0)
+            w.ApplyDamage(s, (impact - Defs.CollisionSafeSpeed) * Defs.CollisionDamagePerSpeed * 2, DamageType.Kinetic, -1, center + n * radius);
     }
 
     public static float WrapAngle(float a)

@@ -18,11 +18,13 @@ A space-opera sandbox with stylised low-poly 3D on a 2D plane, built in **Godot 
 
 | Action | Keyboard / mouse | Gamepad |
 |---|---|---|
-| Fly | WASD | Left stick |
-| Aim (the ship's nose follows) | Mouse | Right stick |
-| Fire | Left mouse | Right trigger |
-| Boost | Shift | LB / Left trigger |
-| Dock / jump | E | A |
+| Throttle up / down (the ship holds the set speed) | W / S | Right / left trigger |
+| Cut throttle to zero | X | Click left stick |
+| Strafe left / right | A / D | Left stick |
+| Aim (the nose turns toward it) | Mouse | Right stick |
+| Fire | Left mouse | RB |
+| Boost (builds heat) | Shift | A (hold) |
+| Dock (slow down first) / jump | E | B |
 | Galaxy map | M | Back |
 | Menu (pauses solo games) | Esc | Start |
 | Zoom | Mouse wheel | D-pad up/down |

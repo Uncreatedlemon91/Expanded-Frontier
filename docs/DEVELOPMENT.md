@@ -74,7 +74,8 @@ godot --path game -- --join=127.0.0.1 --port=24711 --name=Wingmate
 ## What's in the MVP (GDD §15, milestone M1)
 
 - 6-system generated sector (2 Core, 2 Border, 2 Lawless) linked by jump gates
-- Arcade flight with nose-aimed fixed guns, auto-targeting turrets, boost, heat and overheating
+- Sim-lite flight (GDD §8.1): Newtonian momentum with a flight assist, set-and-hold throttle, ship-relative thrusters (weak reverse and strafe), angular inertia, hard speed and boost caps, mass from hull + modules + cargo, and solid asteroids, stations and ships with speed-based collision damage. NPCs fly by the same rules.
+- Strictly fixed nose guns with a lead indicator, auto-targeting turrets, boost, heat and overheating
 - Shields + hull, energy/kinetic/explosive damage modifiers
 - 5 hulls and 15 modules with slot types/sizes and a power budget
 - Production-chain economy at 6 station types. Prices follow stock, and NPC freighters carry real goods between markets
@@ -92,7 +93,8 @@ godot --path game -- --join=127.0.0.1 --port=24711 --name=Wingmate
 - Every system runs at full detail. Level-of-detail simulation (GDD §6.3) comes with the larger galaxy in M4.
 - A disconnected captain's ship returns to their home station. Officer stewardship (GDD §9) is M7.
 - Death uses an insurance respawn. Death, legacy and successors (GDD §8.8) are M6.
-- There is no client-side prediction. The local ship is extrapolated from the newest snapshot, which is fine on LAN and low-latency connections.
+- There is no client-side prediction. The local ship is extrapolated from the newest snapshot, which is fine on LAN and low-latency connections. With inertial flight, extrapolation is more accurate, but high-latency joins may feel a little behind (GDD §16).
+- Flight numbers (thrust, mass, turn rates, caps, collision damage) are first-pass values in `game/src/Sim/Defs.cs`, still to be tuned in playtesting.
 
 ## Exporting playable builds
 

@@ -65,8 +65,9 @@ public sealed class World
 
         foreach (var sys in Systems.Values)
         {
-            foreach (var s in sys.Ships.ToArray()) s.Ai?.Think(this, s, dt);
+            foreach (var s in sys.Ships.ToArray()) s.Ai?.Update(this, s, dt);
             foreach (var s in sys.Ships.ToArray()) if (!s.Dead) Combat.StepShip(this, s, dt);
+            Combat.Collide(this, sys);
             Combat.StepProjectiles(this, sys, dt);
             sys.Ships.RemoveAll(s => s.Dead);
             foreach (var id in sys.ShipById.Where(kv => kv.Value.Dead).Select(kv => kv.Key).ToList()) sys.ShipById.Remove(id);
@@ -363,7 +364,12 @@ public sealed class World
                 var s = p.Ship;
                 var sys = Galaxy.Systems[s.SystemId];
                 var st = sys.Stations.FirstOrDefault(x => Vector2.Distance(x.Position, s.Pos) < Defs.DockRange);
-                if (st != null) { Dock(p, st); return; }
+                if (st != null)
+                {
+                    if (s.Vel.Length() > Defs.DockMaxSpeed) { p.Message($"Too fast to dock: slow below {Defs.DockMaxSpeed:0} (you are at {s.Vel.Length():0})."); return; }
+                    Dock(p, st);
+                    return;
+                }
                 var gate = sys.Gates.FirstOrDefault(x => Vector2.Distance(x.Position, s.Pos) < Defs.GateRange);
                 if (gate != null) { JumpShip(s, gate); return; }
                 p.Message("Nothing in range to dock with or jump through.");

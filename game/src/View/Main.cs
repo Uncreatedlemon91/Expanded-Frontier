@@ -73,13 +73,15 @@ public partial class Main : Node
         static InputEventJoypadMotion A(JoyAxis a, float v) => new() { Axis = a, AxisValue = v, Device = -1 };
         static InputEventMouseButton M(MouseButton b) => new() { ButtonIndex = b };
 
-        Add("move_left", K(Key.A), K(Key.Left), A(JoyAxis.LeftX, -1));
-        Add("move_right", K(Key.D), K(Key.Right), A(JoyAxis.LeftX, 1));
-        Add("move_up", K(Key.W), K(Key.Up), A(JoyAxis.LeftY, -1));
-        Add("move_down", K(Key.S), K(Key.Down), A(JoyAxis.LeftY, 1));
-        Add("fire", M(MouseButton.Left), A(JoyAxis.TriggerRight, 1));
-        Add("boost", K(Key.Shift), B(JoyButton.LeftShoulder), A(JoyAxis.TriggerLeft, 1));
-        Add("interact", K(Key.E), B(JoyButton.A));
+        // Flight (GDD §8.1): set-and-hold throttle, ship-relative strafe; gamepad uses the triggers as throttle.
+        Add("throttle_up", K(Key.W), K(Key.Up), A(JoyAxis.TriggerRight, 1));
+        Add("throttle_down", K(Key.S), K(Key.Down), A(JoyAxis.TriggerLeft, 1));
+        Add("throttle_cut", K(Key.X), B(JoyButton.LeftStick));
+        Add("strafe_left", K(Key.A), K(Key.Left), A(JoyAxis.LeftX, -1));
+        Add("strafe_right", K(Key.D), K(Key.Right), A(JoyAxis.LeftX, 1));
+        Add("fire", M(MouseButton.Left), B(JoyButton.RightShoulder));
+        Add("boost", K(Key.Shift), B(JoyButton.A));
+        Add("interact", K(Key.E), B(JoyButton.B));
         Add("map", K(Key.M), B(JoyButton.Back));
         Add("menu", K(Key.Escape), B(JoyButton.Start));
         Add("zoom_in", M(MouseButton.WheelUp), B(JoyButton.DpadUp));
@@ -368,8 +370,9 @@ public partial class Main : Node
             var to = t.Pos - me.Value.Pos;
             float dist = to.Length();
             var dir = to / Math.Max(dist, 0.01f);
-            input.Move = dist > 45 ? dir : new System.Numerics.Vector2(-dir.Y, dir.X);
-            input.Aim = t.Pos + t.Vel * (dist / 170f);
+            input.Throttle = dist > 60 ? 1f : dist < 30 ? Defs.MinThrottle : 0.3f;
+            input.Strafe = dist < 60 ? 0.8f : 0f;
+            input.Aim = Combat.LeadPoint(me.Value.Pos, t.Pos, t.Vel - me.Value.Vel * 0.6f, 170f);
             input.Fire = dist < 85 && v.Heat < v.HeatCap * 0.8f;
         }
         else
@@ -377,9 +380,11 @@ public partial class Main : Node
             var w = new System.Numerics.Vector2(_wander.X, _wander.Y);
             if (System.Numerics.Vector2.Distance(me.Value.Pos, w) < 30) _wander = _wander.Rotated(1.3f) * 1.05f;
             var to = w - me.Value.Pos;
-            input.Move = System.Numerics.Vector2.Normalize(to);
+            var fwd = new System.Numerics.Vector2(MathF.Cos(me.Value.Heading), MathF.Sin(me.Value.Heading));
+            float facing = System.Numerics.Vector2.Dot(fwd, System.Numerics.Vector2.Normalize(to));
+            input.Throttle = Math.Clamp(facing, 0.1f, 1f);
             input.Aim = w;
-            input.Boost = to.Length() > 120 && v.Heat < v.HeatCap * 0.3f;
+            input.Boost = to.Length() > 120 && facing > 0.95f && v.Heat < v.HeatCap * 0.3f;
         }
         return input;
     }

@@ -8,7 +8,10 @@ namespace ExpandedFrontier.Sim;
 /// <summary>What a pilot (player or AI) wants the ship to do this tick.</summary>
 public struct ShipInput
 {
-    public Vector2 Move;      // desired direction in world space, length 0..1 (arcade: screen-relative)
+    /// <summary>Set-and-hold throttle: the forward speed the flight assist holds, as a fraction of max speed
+    /// (Defs.MinThrottle..1; negative values fly backwards slowly). The pilot owns the setting and sends it every tick.</summary>
+    public float Throttle;
+    public float Strafe;      // -1..1, lateral thrust relative to the nose (+ = toward Right; on screen that is starboard)
     public Vector2 Aim;       // world point the nose turns toward
     public bool Fire;
     public bool Boost;
@@ -50,7 +53,7 @@ public sealed class Fitting
 
 public sealed class ShipStats
 {
-    public float MaxSpeed, Accel, TurnRate, HullMax, ShieldMax, ShieldRegen, ShieldDelay;
+    public float MaxSpeed, Accel, TurnRate, HullMax, Mass, Thrust, ShieldMax, ShieldRegen, ShieldDelay;
     public float PowerOutput, PowerDraw, HeatCapacity, HeatDissipation;
     public int Cargo;
 
@@ -59,7 +62,7 @@ public sealed class ShipStats
         var h = f.Hull;
         var s = new ShipStats
         {
-            MaxSpeed = h.MaxSpeed, Accel = h.Accel, TurnRate = h.TurnRate, HullMax = h.Hull,
+            MaxSpeed = h.MaxSpeed, Accel = h.Accel, TurnRate = h.TurnRate, HullMax = h.Hull, Mass = h.Mass,
             PowerOutput = h.BasePower, HeatCapacity = h.HeatCapacity, HeatDissipation = h.HeatDissipation, Cargo = h.Cargo,
         };
         foreach (var m in f.Installed)
@@ -75,7 +78,10 @@ public sealed class ShipStats
             s.HeatDissipation += m.HeatDissipationBonus;
             s.Cargo += m.CargoBonus;
             s.HullMax += m.HullBonus;
+            s.Mass += m.Mass;
         }
+        // Main-engine force: the hull's rated acceleration (plus engine upgrades) at its empty hull mass.
+        s.Thrust = s.Accel * h.Mass;
         if (s.ShieldDelay <= 0) s.ShieldDelay = 3f;
         return s;
     }
@@ -94,11 +100,13 @@ public sealed class Ship
 
     public Vector2 Pos, Vel;
     public float Heading;               // radians; 0 = +X
+    public float AngVel;                // radians per second
     public float HullHp, Shield, Heat;
     public bool Overheated;
     public float ShieldCooldown;
     public float[] Cooldowns;
-    public float Thrust;                // 0..1 for visuals
+    public float Thrust;                // main engine output 0..1.5 for visuals (above 1 = boosting)
+    public float SideThrust;            // lateral thruster output -1..1 for visuals
     public bool Boosting;
 
     public ShipInput Input;
@@ -115,6 +123,15 @@ public sealed class Ship
     public Vector2 Forward => new(MathF.Cos(Heading), MathF.Sin(Heading));
     public int CargoUsed => Cargo.Values.Sum();
     public int CargoFree => Stats.Cargo - CargoUsed;
+
+    // Handling depends on total mass: hull + modules + cargo (GDD §8.1).
+    public float TotalMass => Stats.Mass + CargoUsed * Defs.CargoUnitMass;
+    public float MainAccel => Stats.Thrust / TotalMass;
+    /// <summary>Top rotation speed. Turning slows with the square root of extra mass, so heavy loads are felt but not crippling.</summary>
+    public float MaxTurnRate => Stats.TurnRate * MathF.Sqrt(Fitting.Hull.Mass / TotalMass);
+    public float BoostMaxSpeed => Stats.MaxSpeed * Defs.BoostSpeedMultiplier;
+    /// <summary>The nose rotated +90°. The sim plane maps +Y to screen-down, so on screen this is the ship's starboard side.</summary>
+    public Vector2 Right => new(-MathF.Sin(Heading), MathF.Cos(Heading));
 
     public void ApplyFitting(Fitting f, bool refill)
     {

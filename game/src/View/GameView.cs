@@ -14,6 +14,7 @@ namespace ExpandedFrontier.View;
 public partial class GameView : Node3D
 {
     const double InterpDelay = 0.075;
+    const float ThrottleRate = 0.8f;   // throttle travel per second of held key
     static readonly Vector3 CameraOffset = new(0, 70, 46);
 
     public GameSession Session;
@@ -36,6 +37,10 @@ public partial class GameView : Node3D
     double _clock, _offset;
     bool _haveOffset;
     float _zoom = 1f;
+    float _speedZoom = 1f;
+    /// <summary>The pilot's set-and-hold throttle (GDD §8.1), owned by the client and sent with every input.</summary>
+    public float Throttle { get; private set; }
+    public System.Numerics.Vector2 AimPoint { get; private set; }
     Vector3 _camTarget;
     Vector2 _lastAimDir = Vector2.Right;
     WorldEnvironment _env;
@@ -255,25 +260,22 @@ void sky() {
         }
 
         // Asteroid fields: one MultiMesh per rock shape.
-        foreach (var field in sys.Asteroids)
+        // The rocks come from the simulation, because they are solid (GDD §8.1).
+        for (int shape = 0; shape < 3; shape++)
         {
-            var rng = new Rng((ulong)field.Seed);
-            for (int shape = 0; shape < 3; shape++)
+            var rocks = sys.Rocks.Where(r => r.Shape == shape).ToList();
+            if (rocks.Count == 0) continue;
+            var src = Assets.Model($"asteroid_{shape}");
+            var mesh = src.FindChildren("*", "MeshInstance3D", true, false).OfType<MeshInstance3D>().First().Mesh;
+            src.Free();
+            var mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = mesh, InstanceCount = rocks.Count };
+            for (int i = 0; i < rocks.Count; i++)
             {
-                var src = Assets.Model($"asteroid_{shape}");
-                var mesh = src.FindChildren("*", "MeshInstance3D", true, false).OfType<MeshInstance3D>().First().Mesh;
-                src.Free();
-                int count = field.Count / 3 + 1;
-                var mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = mesh, InstanceCount = count };
-                for (int i = 0; i < count; i++)
-                {
-                    var p = field.Center + rng.InCircle(field.Radius);
-                    float s = rng.Range(1.2f, 5.5f);
-                    var basis = new Basis((new Vector3(rng.NextFloat(), rng.NextFloat(), rng.NextFloat()) + new Vector3(0.01f, 0, 0)).Normalized(), rng.Range(0, 6.28f)).Scaled(Vector3.One * s);
-                    mm.SetInstanceTransform(i, new Transform3D(basis, Assets.To3(p, rng.Range(-4f, 2f))));
-                }
-                _systemRoot.AddChild(new MultiMeshInstance3D { Multimesh = mm });
+                var r = rocks[i];
+                var basis = new Basis(new Vector3(r.Axis.X, r.Axis.Y, r.Axis.Z).Normalized(), r.Angle).Scaled(Vector3.One * r.Size);
+                mm.SetInstanceTransform(i, new Transform3D(basis, Assets.To3(r.Pos, r.Depth)));
             }
+            _systemRoot.AddChild(new MultiMeshInstance3D { Multimesh = mm });
         }
 
         // Parallax dust far below the play plane so movement reads against the background.
@@ -349,7 +351,7 @@ void sky() {
             var vis = GetShipVisual(sb, self);
             vis.Root.Position = pos;
             // Bank into turns a little for feel.
-            float bank = Mathf.Clamp(Mathf.AngleDifference(vis.Root.Rotation.Y, -heading) * 6f, -0.5f, 0.5f);
+            float bank = Mathf.Clamp(Mathf.AngleDifference(vis.Root.Rotation.Y, -heading) * 6f - sb.SideThrust * 0.3f, -0.55f, 0.55f);
             vis.Root.Rotation = new Vector3(0, -heading, 0);
             vis.Model.Rotation = new Vector3(Mathf.Lerp(vis.Model.Rotation.X, -bank, 0.15f), 0, 0);
             vis.Trail.Emitting = sb.Thrust > 0.05f;
@@ -449,10 +451,18 @@ void sky() {
 
     void UpdateCamera(double delta)
     {
-        if (LocalShip is { } me) _camTarget = _camTarget.Lerp(Assets.To3(me.Pos) + Assets.To3(me.Vel) * 0.25f, 1f - Mathf.Exp(-(float)delta * 6f));
+        // Look ahead along the direction of travel and pull back a little at speed (GDD §14.1).
+        float wantSpeedZoom = 1f;
+        if (LocalShip is { } me)
+        {
+            float speed = me.Vel.Length();
+            wantSpeedZoom = 1f + 0.22f * Mathf.Clamp(speed / 50f, 0f, 1.3f);
+            _camTarget = _camTarget.Lerp(Assets.To3(me.Pos) + Assets.To3(me.Vel) * 0.7f, 1f - Mathf.Exp(-(float)delta * 3f));
+        }
         else if (View != null && View.DockedStationId >= 0)
             _camTarget = Assets.To3(Session.Galaxy.StationById(View.DockedStationId).Position);
-        Camera.Position = _camTarget + CameraOffset * _zoom;
+        _speedZoom = Mathf.Lerp(_speedZoom, wantSpeedZoom, 1f - Mathf.Exp(-(float)delta * 1.5f));
+        Camera.Position = _camTarget + CameraOffset * _zoom * _speedZoom;
         Camera.LookAt(_camTarget, Vector3.Up);
     }
 
@@ -490,18 +500,23 @@ void sky() {
 
     public override void _PhysicsProcess(double delta)
     {
-        if (View == null || View.Dead || View.DockedStationId >= 0) return;
-        if (Autopilot?.Invoke() is { } auto) { Session.SendInput(auto); return; }
+        if (View == null || View.Dead || View.DockedStationId >= 0) { Throttle = 0; return; }
+        if (Autopilot?.Invoke() is { } auto) { Throttle = auto.Throttle; Session.SendInput(auto); return; }
         var input = new ShipInput();
         var me = LocalShip;
         var shipPos = me?.Pos ?? System.Numerics.Vector2.Zero;
         if (!InputBlocked)
         {
-            var mv = Input.GetVector("move_left", "move_right", "move_up", "move_down");
-            input.Move = new System.Numerics.Vector2(mv.X, mv.Y);
+            // Set-and-hold throttle: W/S (or the analogue triggers) move the setting; X / L3 cuts it.
+            float dt = (float)delta;
+            float change = Input.GetActionStrength("throttle_up") - Input.GetActionStrength("throttle_down");
+            Throttle = Mathf.Clamp(Throttle + change * ThrottleRate * dt, Defs.MinThrottle, 1f);
+            if (Input.IsActionJustPressed("throttle_cut")) Throttle = 0;
+            input.Strafe = Input.GetAxis("strafe_left", "strafe_right");
             input.Fire = Input.IsActionPressed("fire");
             input.Boost = Input.IsActionPressed("boost");
         }
+        input.Throttle = Throttle;
         var stick = new Vector2(Input.GetJoyAxis(0, JoyAxis.RightX), Input.GetJoyAxis(0, JoyAxis.RightY));
         if (stick.Length() > 0.3f) { _lastAimDir = stick.Normalized(); UsingGamepad = true; }
         if (UsingGamepad)
@@ -520,6 +535,7 @@ void sky() {
                 if (d.LengthSquared() > 0.01f) _lastAimDir = new Vector2(d.X, d.Y).Normalized();
             }
         }
+        AimPoint = input.Aim;
         Session.SendInput(input);
     }
 

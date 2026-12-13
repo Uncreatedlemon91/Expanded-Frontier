@@ -22,13 +22,13 @@ public sealed record SlotDef(SlotType Type, SlotSize Size);
 
 public sealed record HullDef(
     string Id, string Name, string Model, string Role,
-    float MaxSpeed, float Accel, float TurnRate, float Radius,
+    float MaxSpeed, float Accel, float TurnRate, float Radius, float Mass,
     float Hull, int Cargo, float BasePower, float HeatCapacity, float HeatDissipation,
     int Price, SlotDef[] Slots, string[] DefaultFit);
 
 public sealed record ModuleDef(
     string Id, string Name, SlotType Slot, SlotSize Size, int Price,
-    float PowerDraw = 0,
+    float PowerDraw = 0, float Mass = 1,
     // Weapons
     float Damage = 0, float FireInterval = 0, float ProjectileSpeed = 0, float Range = 0,
     float HeatPerShot = 0, DamageType DamageType = DamageType.Energy, bool Homing = false,
@@ -50,8 +50,22 @@ public static class Defs
 {
     public const float DayLength = 60f;          // real seconds per in-game day (GDD §6.4)
     public const float EconomyTick = 10f;        // seconds between economy updates
-    public const float BoostSpeedMultiplier = 1.7f;
+    // Flight model (GDD §8.1: Newtonian with flight assist). Hull Accel is main-engine acceleration at the hull's
+    // empty mass; TurnRate is the top rotation speed (rad/s) at empty mass.
+    public const float ReverseThrustRatio = 0.4f;     // reverse thrusters vs main engine
+    public const float LateralThrustRatio = 0.3f;     // strafe thrusters vs main engine
+    public const float BoostThrustMultiplier = 1.8f;  // extra forward thrust while boosting
+    public const float BoostSpeedMultiplier = 1.5f;   // boost max speed vs normal max speed
     public const float BoostHeatPerSecond = 14f;
+    public const float OverspeedDecel = 0.5f;         // fraction of main accel used to ease back under the cap after a boost
+    public const float AngularAccelFactor = 4f;       // angular acceleration = TurnRate * this (reach full spin in 0.25 s)
+    public const float MinThrottle = -0.25f;          // small reverse range on the throttle
+    public const float CargoUnitMass = 0.5f;
+    public const float CollisionSafeSpeed = 9f;       // impact speed below which collisions do no damage
+    public const float CollisionDamagePerSpeed = 1.5f;
+    public const float CollisionRestitution = 0.45f;
+    public const float StationCollisionRadius = 8f;
+    public const float DockMaxSpeed = 16f;            // must be this slow (relative to the station) to dock
     public const float DockRange = 22f;
     public const float GateRange = 18f;
     public const int StartingCredits = 2000;
@@ -83,27 +97,27 @@ public static class Defs
     public static readonly HullDef[] Hulls =
     {
         new("sparrow", "Sparrow Light Fighter", "sparrow", "Starter fighter",
-            MaxSpeed: 42, Accel: 70, TurnRate: 4.2f, Radius: 2.2f, Hull: 120, Cargo: 12,
+            MaxSpeed: 42, Accel: 48, TurnRate: 3.6f, Radius: 2.2f, Mass: 20, Hull: 120, Cargo: 12,
             BasePower: 2, HeatCapacity: 100, HeatDissipation: 18, Price: 6000,
             Slots: new[] { W(SlotSize.S), W(SlotSize.S), Sh, Re, En, Ut },
             DefaultFit: new[] { "pulse_laser", "pulse_laser", "shield_s", "reactor_s", "engine_s", null }),
         new("mule", "Mule Freighter", "mule", "Hauler",
-            MaxSpeed: 30, Accel: 35, TurnRate: 2.2f, Radius: 3.6f, Hull: 260, Cargo: 70,
+            MaxSpeed: 30, Accel: 24, TurnRate: 1.8f, Radius: 3.6f, Mass: 55, Hull: 260, Cargo: 70,
             BasePower: 3, HeatCapacity: 110, HeatDissipation: 16, Price: 14000,
             Slots: new[] { W(SlotSize.S), T(SlotSize.S), Sh, Re, En, Ut, Ut },
             DefaultFit: new[] { "pulse_laser", "point_turret", "shield_s", "reactor_s", "engine_s", "cargo_pod", null }),
         new("wasp", "Wasp Raider", "wasp", "Fast attack",
-            MaxSpeed: 50, Accel: 85, TurnRate: 4.8f, Radius: 2.0f, Hull: 100, Cargo: 8,
+            MaxSpeed: 50, Accel: 58, TurnRate: 4.2f, Radius: 2.0f, Mass: 16, Hull: 100, Cargo: 8,
             BasePower: 2, HeatCapacity: 95, HeatDissipation: 20, Price: 9000,
             Slots: new[] { W(SlotSize.S), W(SlotSize.S), W(SlotSize.S), Sh, Re, En },
             DefaultFit: new[] { "autocannon", "autocannon", "pulse_laser", "shield_s", "reactor_s", "engine_s" }),
         new("lancer", "Lancer Gunship", "lancer", "Patrol gunship",
-            MaxSpeed: 38, Accel: 55, TurnRate: 3.2f, Radius: 2.8f, Hull: 240, Cargo: 16,
+            MaxSpeed: 38, Accel: 38, TurnRate: 2.7f, Radius: 2.8f, Mass: 38, Hull: 240, Cargo: 16,
             BasePower: 3, HeatCapacity: 140, HeatDissipation: 22, Price: 26000,
             Slots: new[] { W(SlotSize.M), W(SlotSize.S), W(SlotSize.S), T(SlotSize.S), Sh, Re, En, Ut },
             DefaultFit: new[] { "heavy_laser", "autocannon", "autocannon", "point_turret", "shield_m", "reactor_m", "engine_s", "heat_sink" }),
         new("corsair", "Corsair Corvette", "corsair", "Heavy multirole",
-            MaxSpeed: 34, Accel: 45, TurnRate: 2.6f, Radius: 3.4f, Hull: 380, Cargo: 30,
+            MaxSpeed: 34, Accel: 32, TurnRate: 2.2f, Radius: 3.4f, Mass: 60, Hull: 380, Cargo: 30,
             BasePower: 4, HeatCapacity: 160, HeatDissipation: 24, Price: 48000,
             Slots: new[] { W(SlotSize.M), W(SlotSize.M), T(SlotSize.S), T(SlotSize.S), Sh, Re, En, Ut, Ut },
             DefaultFit: new[] { "railgun", "heavy_laser", "point_turret", "point_turret", "shield_m", "reactor_m", "engine_s", "heat_sink", null }),
@@ -118,11 +132,11 @@ public static class Defs
             Damage: 9, FireInterval: 0.22f, ProjectileSpeed: 170, Range: 88, HeatPerShot: 4, DamageType: DamageType.Energy),
         new("autocannon", "Autocannon", SlotType.Weapon, SlotSize.S, 1800, PowerDraw: 1,
             Damage: 7, FireInterval: 0.14f, ProjectileSpeed: 150, Range: 78, HeatPerShot: 2.6f, DamageType: DamageType.Kinetic),
-        new("heavy_laser", "Heavy Laser", SlotType.Weapon, SlotSize.M, 6500, PowerDraw: 5,
+        new("heavy_laser", "Heavy Laser", SlotType.Weapon, SlotSize.M, 6500, PowerDraw: 5, Mass: 3,
             Damage: 26, FireInterval: 0.55f, ProjectileSpeed: 190, Range: 108, HeatPerShot: 12, DamageType: DamageType.Energy),
-        new("railgun", "Railgun", SlotType.Weapon, SlotSize.M, 7800, PowerDraw: 4,
+        new("railgun", "Railgun", SlotType.Weapon, SlotSize.M, 7800, PowerDraw: 4, Mass: 4,
             Damage: 34, FireInterval: 0.9f, ProjectileSpeed: 260, Range: 125, HeatPerShot: 15, DamageType: DamageType.Kinetic),
-        new("missile_rack", "Missile Rack", SlotType.Weapon, SlotSize.M, 8800, PowerDraw: 2,
+        new("missile_rack", "Missile Rack", SlotType.Weapon, SlotSize.M, 8800, PowerDraw: 2, Mass: 3,
             Damage: 40, FireInterval: 1.6f, ProjectileSpeed: 85, Range: 115, HeatPerShot: 8, DamageType: DamageType.Explosive, Homing: true),
         // Turrets (auto-targeting)
         new("point_turret", "Point Turret", SlotType.Turret, SlotSize.S, 2600, PowerDraw: 2,
@@ -132,18 +146,18 @@ public static class Defs
         // Shields
         new("shield_s", "Light Shield", SlotType.Shield, SlotSize.S, 1200, PowerDraw: 2,
             ShieldCapacity: 70, ShieldRegen: 9, ShieldDelay: 3f),
-        new("shield_m", "Military Shield", SlotType.Shield, SlotSize.S, 5200, PowerDraw: 4,
+        new("shield_m", "Military Shield", SlotType.Shield, SlotSize.S, 5200, PowerDraw: 4, Mass: 2,
             ShieldCapacity: 140, ShieldRegen: 14, ShieldDelay: 3.5f),
         // Reactors
         new("reactor_s", "Compact Reactor", SlotType.Reactor, SlotSize.S, 1000, PowerOutput: 8),
-        new("reactor_m", "Fusion Reactor", SlotType.Reactor, SlotSize.S, 5000, PowerOutput: 14),
+        new("reactor_m", "Fusion Reactor", SlotType.Reactor, SlotSize.S, 5000, Mass: 2, PowerOutput: 14),
         // Engines
         new("engine_s", "Standard Thrusters", SlotType.Engine, SlotSize.S, 900, PowerDraw: 1, SpeedBonus: 0, AccelBonus: 0),
-        new("engine_racer", "Racing Thrusters", SlotType.Engine, SlotSize.S, 4800, PowerDraw: 3, SpeedBonus: 9, AccelBonus: 25),
+        new("engine_racer", "Racing Thrusters", SlotType.Engine, SlotSize.S, 4800, PowerDraw: 3, Mass: 1, SpeedBonus: 9, AccelBonus: 16),
         // Utility
         new("heat_sink", "Heat Sink", SlotType.Utility, SlotSize.S, 1600, HeatCapacityBonus: 60, HeatDissipationBonus: 8),
-        new("cargo_pod", "Cargo Pod", SlotType.Utility, SlotSize.S, 1100, CargoBonus: 20),
-        new("armor_plate", "Armor Plating", SlotType.Utility, SlotSize.S, 2400, HullBonus: 80),
+        new("cargo_pod", "Cargo Pod", SlotType.Utility, SlotSize.S, 1100, Mass: 3, CargoBonus: 20),
+        new("armor_plate", "Armor Plating", SlotType.Utility, SlotSize.S, 2400, Mass: 10, HullBonus: 80),
     };
 
     public static readonly Dictionary<string, ModuleDef> ModuleById = Modules.ToDictionary(m => m.Id);

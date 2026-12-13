@@ -1,6 +1,6 @@
-# Expanded Frontier — Game Design Document (v0.1)
+# Expanded Frontier — Game Design Document (v0.2)
 
-> Status: first draft. Built from the initial design Q&A, so every section is open to revision.
+> Status: second draft. v0.1 came from the initial design Q&A; v0.2 answers the open questions from v0.1 (multiplayer rules, PvP, capture, backstory, presentation). Every section is still open to revision.
 > Decisions marked **[Decided]** came straight from the Q&A. Items marked **[Proposed]** are suggested defaults that still need sign-off. Questions still to answer are collected in §16.
 
 ---
@@ -15,10 +15,10 @@
 2. **Build up from nothing.** Start with one ship. Grow into fleets, stations, officers and territory.
 3. **Player agency.** Wars, shortages, discoveries and political shifts all react to what players do. The galaxy remembers it.
 4. **The frontier keeps moving.** Uncharted space at the edge is surveyed, claimed and settled during play by players and NPCs alike.
-5. **Better together.** Co-op for small groups who share one evolving galaxy. Solo play is a one-player game of the same thing.
+5. **Shared, dangerous galaxy.** Small groups share one evolving galaxy as allies, rivals or enemies, with open PvP. Solo play is a one-player game of the same thing.
 
 **Genre:** real-time action space sandbox with a deep simulation layer.
-**Tone:** space opera with a grand scale, great powers, adventure and intrigue. **Humans only.** Every faction is human. The only "alien" mysteries are relics of a lost earlier human expansion.
+**Tone:** space opera with a grand scale, great powers, adventure and intrigue. **Humans only.** Every faction is human. The only "alien" mysteries are relics of a lost earlier human expansion. There is **no authored main story**. Each galaxy's mysteries are generated (see §6.5).
 
 **Reference points (for feel, not to copy):** the sandbox career and faction play of Starsector and Mount & Blade, the generated history of Dwarf Fortress, and the readable top-down arcade combat of twin-stick and ARPG-style space shooters.
 
@@ -31,10 +31,12 @@
 | Platform | PC (Windows / Linux; macOS if practical) **[Decided]** |
 | Engine | Godot 4 **[Decided]** |
 | Language | **C# (.NET build of Godot 4)** **[Decided — recommended]** |
-| Presentation | 3D rendered, gameplay locked to a 2D plane **[Decided]** |
+| Presentation | 3D rendered, gameplay locked to a 2D plane, **angled ¾ camera** **[Decided]** |
+| UI | Clean flat UI **[Decided]** |
+| Audio | Orchestral score **[Decided]** |
 | Art style | Stylised low-poly **[Decided]** |
 | Input | Mouse + keyboard **and** gamepad from the start **[Decided]** |
-| Multiplayer | Small sessions (2–8 players), co-op only **[Decided]** |
+| Multiplayer | Small sessions (2–8 players), **open PvP** **[Decided]** |
 
 **Why C#:** the history simulation (centuries of years at world generation) and the production-chain economy are the most performance-sensitive and logic-heavy parts of the game. C# gives better runtime speed than GDScript, strong typing for large data models, and good tooling for unit tests. Godot's high-level multiplayer API (RPCs, `MultiplayerSynchronizer`) works from C#.
 
@@ -55,6 +57,8 @@
   - **Explorer / surveyor**
   - **Leader:** either **rise inside an existing faction** (commissioned officer → admiral → governor → possibly ruler) or **found a new faction** once they hold territory **[Decided]**.
 - Careers are not classes. A player can mix them freely.
+- **Start [Decided]:** every new captain starts the same way: a small ship, little money and neutral reputation everywhere. There are no backgrounds. Players define themselves through play.
+- **[Proposed]** Start location: a random (or host-chosen) independent or neutral station near charted space. In multiplayer, new captains spawn at that start point or near an existing player, as the host chooses.
 
 ---
 
@@ -82,16 +86,18 @@
 - Star(s), planets, moons, asteroid fields, stations, jump points (one per connected hyperlane), and possibly anomalies, derelicts or ruins.
 - Systems are large enough that travel takes a little time but not so large that it is tedious. In-system **cruise/supercruise** mode moves quickly between points of interest. You cannot fight in cruise mode, and hostile ships can interdict you out of it.
 
-### 5.3 Hyperlane travel [Proposed]
-- Jumping happens from a system's jump point. It takes a short real-time transition, a few seconds with an effect and a loading screen if needed.
-- Some lanes are **unstable, hidden or need a better drive**. This gives exploration a progression gate without captain stats.
+### 5.3 Hyperlane travel
+- **What lanes are [Decided: mix]:** hyperlanes are **natural space phenomena** that must be **charted** (surveyed) before ships can use them reliably. The galaxy also holds rare **ancient gates** built by the lost expansion (§6.5). Reactivating a dormant gate opens a long-range link and is a major discovery.
+- **[Proposed]** Jumping happens from a system's jump point. It takes a short real-time transition, a few seconds with an effect and a loading screen if needed.
+- **[Proposed]** Some lanes are **unstable or need a better drive**. Uncharted lanes can be attempted only with risk (misjumps, damage). This gives exploration a progression gate without captain stats.
+- **Lane charts are information.** They can be sold, shared, kept secret or stolen.
 
 ### 5.4 The Frontier **[Decided: unexplored space grows]**
 - Charted human space is surrounded by uncharted systems.
 - Uncharted systems are **unknown on the map** until someone (a player or an NPC survey fleet) scouts them.
 - Once charted, systems can be **claimed and settled**. NPC factions run their own expansion programs, so a **colonisation race** really happens.
 - Frontier content: **habitable worlds, ancient human ruins, anomalies and hazards, rare resources** **[Decided]**.
-- **[Proposed]** The outermost edge stays unreachable or uncharted until certain discoveries (e.g. ruin tech that unlocks new drives) push the frontier out further. This keeps "expanding" true for the whole campaign.
+- The frontier opens as **scouts chart new lanes**, as **better drives** reach unstable lanes, and occasionally in a big jump when an **ancient gate** is reactivated. **[Proposed]** The outermost edge stays out of reach until such discoveries push the frontier out further, so "expanding" stays true for the whole campaign.
 
 ---
 
@@ -128,6 +134,17 @@ To keep 100–200 systems running in real time:
 - **Multiplayer:** **no pause** while anyone is connected. The galaxy stops only when the server is empty or shut down.
 - **[Proposed]** Time scale: about 1 real minute = 1 in-game day (to tune). History-sim "ticks" are daily for the economy and weekly or monthly for politics.
 
+### 6.5 Backstory: generated per galaxy **[Decided]**
+There is no fixed canon. World-gen creates the deep past of each galaxy before the history simulation runs:
+- **Earth's fate is generated:** lost and legendary, distant and irrelevant, destroyed, or (rarely) reachable. Different factions may hold different, conflicting beliefs about it.
+- **The lost expansion is generated:** an earlier wave of human expansion with its own rise and fall: when it happened, how far it reached, what technology it had, and why it collapsed (war, plague, FTL failure, schism, unknown…). Its ruins, derelicts and dormant gates are spread across the frontier, and they hold the evidence.
+- **The mystery is generated, not authored [Decided].** Players piece together each galaxy's past from ruins, the codex and rumours. **[Proposed]** Ruins hold fragments (logs, artefacts, tech) that unlock codex entries and sometimes valuable tech or gate access.
+- The centuries-long pre-simulation (§6.1) then runs on top of this. Colonies and factions that die during it leave **more recent ruins**.
+
+### 6.6 Cultures & naming **[Decided: Earth cultures]**
+- Faction, system, ship and character names and styles come from **real Earth languages and cultures**. They are mixed and drifted over centuries (e.g. blended names, shifted spellings).
+- **[Proposed]** Each faction gets 1–3 cultural roots that shape its naming, aesthetics (ship colours and decals, flag style) and some ideology biases. Cultures are presented respectfully and avoid stereotypes. Roots are used for naming and flavour, not as caricature.
+
 ---
 
 ## 7. Factions & Politics
@@ -149,13 +166,17 @@ To keep 100–200 systems running in real time:
 - Promotions come from **merit and reputation**, not stats.
 
 ### 7.4 Founding a faction **[Decided]**
-- A player (or co-op group) holding stations or colonies can **declare a new faction**.
+- A player (or group of players) holding stations or colonies can **declare a new faction**.
 - Other factions react according to their ideologies and relationships: recognition, embargo, war.
 - **[Proposed]** Requirements: own at least one colony or major station, have minimum fleet strength and funds, and declare independence (from a faction you were in, which may start a war of independence).
 
-### 7.5 Multiplayer & factions
-- Co-op only: players are always allied or neutral with each other **[Decided]**.
-- **[Proposed]** Players can share a faction, run one together, or work for different factions. If two players' factions go to war, players still cannot shoot each other, but they could be on opposite sides of NPC-level conflict. *(Needs a design decision: see §16.)*
+### 7.5 Multiplayer & factions **[Decided]**
+- Players may join **any** faction, including factions at war with each other's.
+- **Open PvP:** any player can attack any other player, anywhere. There are **no safe zones, no new-player protection and no offline protection** **[Decided]**. The only consequences are in-world:
+  - **Faction law:** attacking someone in a faction's space is a crime there. It brings bounties, wanted status and response from patrols and local defences.
+  - **Reputation:** attacking a faction's members or allies costs reputation with that faction. Attacking its enemies may earn reputation.
+  - **Defences:** stations, escorts and good officers are the only real protection.
+- Players can share a faction, run one together, or found rival factions and go to war with each other.
 
 ---
 
@@ -192,12 +213,16 @@ Shuttle / Fighter → Corvette → Frigate → Destroyer → Cruiser → Capital
 - The player sets **broad stances** for the fleet: Aggressive / Escort me / Hold area / Skirmish / Retreat.
 - Outside combat, ships can be sent on errands: trade runs, mining, patrols, escorting haulers. These run in the simulation while the player is elsewhere.
 
-### 8.7 Ship destruction & death **[Decided]**
+### 8.7 Boarding & capture **[Decided]**
+- **Boarding ships:** disable a ship (hull low, engines or shields down), dock with it, and send **crew/marines** to take it. **[Proposed]** Boarding is resolved as a quick abstract contest (attacker crew and marines vs defender crew, modified by officers and modules), not a playable on-foot fight. A captured ship becomes a prize. Keep it (it needs an officer), sell it or scrap it.
+- Players' ships can be boarded too. A captured player flagship counts as ship loss, and the captain may be taken prisoner or escape **[Proposed]**.
+
+### 8.8 Ship destruction & death **[Decided]**
 - When the flagship is destroyed, the **captain may die**. **[Proposed]** Chance of death depends on escape-pod modules, hull class and circumstances.
 - If the captain survives: escape pod, rescue, and the ship and cargo are lost (insurance optional **[Proposed]**).
 - If the captain dies: **the legacy continues**. The player picks a **successor**, an officer or heir, who inherits the fleet, stations, money and reputation (some reputation is lost or changed). The death is recorded in galactic history.
 - **Ironman mode [Decided]:** one autosave, no reloading. The successor rule still applies. If no successor is available (no officers, no assets), the game ends.
-- **Multiplayer [Proposed]:** a dead player picks a successor the same way. If they have none, they restart as a new captain in the same galaxy.
+- **Multiplayer [Proposed]:** a dead player picks a successor the same way. If they have none, they restart as a new captain in the same galaxy (same start as everyone, §3).
 
 ---
 
@@ -205,6 +230,8 @@ Shuttle / Fighter → Corvette → Frigate → Destroyer → Cruiser → Capital
 - **Officers** are named, generated characters with **traits, skills, background, ambitions and loyalty**. They are the source of stats in this game, since the player captain has none.
 - Officer roles: **Ship captain** (fleet ships), **Flagship specialist** (engineer, gunnery chief, navigator, science officer: each gives the flagship bonuses), **Station administrator**, **Envoy**.
 - Officers gain experience and new traits over time, can be injured or die, and can **leave, betray or be poached** if loyalty is low. They can become notable characters in galactic history.
+- **Stewardship while offline [Decided]:** when a player is offline in a multiplayer galaxy, their **officers run their assets** according to their traits. Station administrators manage production and defence. Fleet captains continue assigned errands or hold position. Risk is real: assets can be raided, captured or lost, and good officers and defences reduce that risk. A disloyal officer might even desert with a ship.
+- **Marines** are a crew type used for boarding and for capturing stations and colonies.
 - **[Proposed]** Generic **crew** is a resource count per ship (minimum crew to operate, more for repairs or boarding). Crew needs pay and morale.
 
 ---
@@ -226,7 +253,13 @@ Shuttle / Fighter → Corvette → Frigate → Destroyer → Cruiser → Capital
 - **Mining & salvage:** asteroid mining (mining lasers, cargo), wreck salvage (wrecks from battles, simulated or real).
 - **Exploration & scanning:** survey uncharted systems, scan anomalies, find ruins, sell data to factions or the codex.
 
-### 10.3 Money sinks [Proposed]
+### 10.3 Smuggling & contraband **[Decided]**
+- Each faction defines **illegal goods** by its ideology (e.g. narcotics, slaves, weapons, ruin artefacts, banned tech).
+- Patrols **scan** ships. Getting caught means fines, confiscation, reputation loss or combat.
+- **Black markets** at pirate and lawless stations, and hidden ones at some legitimate stations, buy contraband at a premium.
+- **[Proposed]** Smuggling modules: scan jammers, hidden cargo compartments.
+
+### 10.4 Money sinks [Proposed]
 Ship purchases and repairs, modules, fuel, crew and officer wages, station construction and upkeep, bribes and fees, faction founding.
 
 ---
@@ -236,7 +269,12 @@ Ship purchases and repairs, modules, fuel, crew and officer wages, station const
 - Construction **takes time and delivered materials**. Players or their fleet must haul the materials, which creates natural hauling gameplay.
 - **[Proposed]** Module types: habitat, docking, market, refinery, factory (by chain tier), shipyard, defence turrets, shield generator, sensor array, warehouse, research lab (ruin tech).
 - **[Proposed]** Colonies on habitable worlds are set up by bringing a **colony ship/kit**. They grow population over time and unlock higher production.
-- Stations produce income, extend sensor range and influence, and can be **attacked** by pirates or enemy factions. Holding territory makes the player a political actor.
+- Stations produce income, extend sensor range and influence, and can be **attacked** by pirates, enemy factions or other players. Holding territory makes the player a political actor.
+
+### 11.1 Capturing stations & invading colonies **[Decided]**
+- **Stations:** besiege a station by destroying its defences and shields, then land marines to take it. **[Proposed]** Capture is a timed operation: hold space around the station while the boarding resolves, so the defender (or their allies) has a window to respond.
+- **Colonies:** invade with **ground troops** carried by troop transports. **[Proposed]** Ground combat is **abstracted**: troops vs garrison, modified by orbital bombardment, defences, officers and population loyalty. There is no on-foot gameplay.
+- Captured stations and colonies keep their modules and population. Unrest and loyalty may cause rebellions later. Both NPC factions and players can capture assets, and every capture enters the history log.
 
 ---
 
@@ -252,18 +290,26 @@ Ship purchases and repairs, modules, fuel, crew and officer wages, station const
 
 ## 13. Multiplayer
 
-**Model [Decided]:** small sessions of **2–8 players**, hosted by a player (listen server) or a dedicated server. **Co-op only.**
+**Model [Decided]:** small sessions of **2–8 players**, hosted by a player (listen server) or a dedicated server. **Open PvP** with no protection systems (see §7.5).
 
 - **Solo = a one-player local host [Decided].** It plays offline, can pause, and supports Ironman.
 - **Server-authoritative simulation [Proposed]:** the host runs the galaxy simulation. Clients send inputs and receive state for the systems they are in.
 - Players can be in **different systems at once**. The simulation runs high detail in every system that contains a player.
 - **[Proposed]** Joining later: a player who joins an existing galaxy starts as a new captain (or rejoins their saved captain) in the current world state.
 - **[Proposed]** Shared or private assets: each player owns their own ships and stations by default, with options to share fleets, cargo, money and factions.
-- **Ironman in multiplayer:** see §16.
+- **Persistent captains:** players keep their captains and assets between sessions on the same server. While they are offline, **officers run their assets** (§9).
+- **Ironman in multiplayer [Decided]:** a **server-wide setting**. When enabled, the galaxy has one autosave and nobody (not even the host) can roll back.
 
 ---
 
-## 14. Controls [Proposed]
+## 14. Presentation & Controls
+
+### 14.1 Presentation **[Decided]**
+- **Camera:** an **angled ¾ view** that shows off the 3D ships while keeping the play plane readable. **[Proposed]** Limited zoom in and out, keeping the same angle. Maps (system and galaxy) are separate screens.
+- **UI:** **clean flat UI**: crisp panels, icons and readable text. It is easy to build and works with mouse and gamepad.
+- **Audio:** **orchestral** score. **[Proposed]** Dynamic layers: calm exploration themes, tension when hostiles are near, full combat swell. Each faction has a short leitmotif used at its stations.
+
+### 14.2 Controls [Proposed]
 
 | Action | Mouse + Keyboard | Gamepad |
 |---|---|---|
@@ -281,9 +327,9 @@ Ship purchases and repairs, modules, fuel, crew and officer wages, station const
 
 ---
 
-## 15. MVP Scope **[Decided: fly, fight, trade in a few systems]**
+## 15. MVP Scope **[Decided: fly, fight, trade in a few systems + basic multiplayer]**
 
-Goal: prove the core feel and loop is fun before building the deep simulation.
+Goal: prove the core feel and loop is fun, **and that it works networked**, before building the deep simulation.
 
 **In scope**
 - 3–6 hand-placed or simply generated systems connected by hyperlanes
@@ -294,57 +340,45 @@ Goal: prove the core feel and loop is fun before building the deep simulation.
 - A simple economy: 5–8 goods, stocks and prices per station, slow production/consumption ticks
 - Basic NPC traffic: traders, pirates and patrols with simple AI
 - Basic jobs: bounty, delivery
-- Save/load (solo)
-- Low-poly placeholder art, a basic HUD
+- **Basic multiplayer [Decided]:** 2+ players on a host (listen server), flying, fighting (including PvP) and trading together in the same systems. Solo runs the same code as a one-player host.
+- Save/load (host saves the world)
+- Low-poly placeholder art, a basic flat HUD, the angled ¾ camera
 
-**Out of scope for MVP** (planned for later milestones): history simulation, world-gen at scale, factions and reputation, officers and fleets, stations building, mining/exploration depth, codex/news, multiplayer.
+**Out of scope for MVP** (planned for later milestones): history simulation, world-gen at scale, factions and reputation, officers and fleets, stations building, boarding and capture, smuggling, mining/exploration depth, codex/news, dedicated servers, offline stewardship.
 
-**Architecture work in the MVP [Proposed]:** even though multiplayer comes later, build the MVP with a **simulation/presentation split** and **server-authoritative-friendly** structure. Retrofitting networking into a single-player-only design is very expensive.
+**Architecture in the MVP [Proposed]:** the host is **authoritative** from day one. Clients send inputs, and the host simulates and replicates state. The simulation stays separate from the presentation, so the same code serves solo, listen servers and later dedicated servers.
 
 ### Proposed milestone roadmap
-1. **M1 – MVP:** fly, fight, trade (above).
-2. **M2 – Living sector:** factions, reputation, economy production chains, NPC fleets with medium/abstract detail levels.
-3. **M3 – Build up:** officers, fleets with officer-led AI, station building, mining and salvage.
-4. **M4 – History:** world-gen with a centuries-long pre-simulation, notable characters, events, codex, news, rumours, timeline.
-5. **M5 – Frontier:** exploration, scanning, ruins, anomalies, colonisation race, rare resources.
-6. **M6 – Power:** faction ranks, founding a faction, death/legacy/successors, Ironman.
-7. **M7 – Multiplayer:** co-op sessions, sync, join/leave, shared assets.
-
-*(The milestone order may need to change if multiplayer needs to be playable early. See §16.)*
+1. **M1 – MVP:** fly, fight, trade, basic networked play (above).
+2. **M2 – Living sector:** factions, reputation, faction law and bounties, economy production chains, smuggling, NPC fleets with medium/abstract detail levels.
+3. **M3 – Build up:** officers, fleets with officer-led AI, station building, mining and salvage, boarding and capturing ships.
+4. **M4 – History:** world-gen with a generated deep past (Earth, lost expansion) and a centuries-long pre-simulation, notable characters, events, codex, news, rumours, timeline.
+5. **M5 – Frontier:** lane charting, exploration, scanning, ruins, ancient gates, anomalies, colonisation race, rare resources.
+6. **M6 – Power:** faction ranks, founding a faction, station capture and colony invasion, death/legacy/successors, Ironman.
+7. **M7 – Persistent multiplayer:** dedicated servers, join/leave mid-game, persistent captains, offline stewardship, shared assets.
 
 ---
 
 ## 16. Open Questions (for the next design pass)
 
-**Multiplayer**
-1. In multiplayer, what does Ironman mean? Server-wide setting, per player, or solo only?
-2. Can co-op players join **opposing factions** that are at war? What happens to their shared assets or alliance then?
-3. Should multiplayer arrive **earlier** in the roadmap? This affects how much networking the MVP needs.
-4. Do player captains persist on a server between sessions, and what happens to an offline player's fleet and stations while the clock keeps running?
+All v0.1 questions are answered. New questions raised by v0.2:
 
-**Gameplay**
-5. How does the player **start**? Choose a starting background (e.g. ex-navy, trader, frontier surveyor, smuggler) that sets ship, money and reputation?
-6. Boarding and capturing ships: yes or no?
-7. Can players **invade/capture** stations and colonies, or only build their own?
-8. Smuggling and contraband / law enforcement: in scope?
-9. Should there be an optional **authored main mystery** later (e.g. what ended the ancient human expansion), even though the game is a sandbox?
-
-**World & lore**
-10. What is the backstory premise? (E.g. how humanity left Earth, whether Earth still exists or is lost, what the earlier "lost expansion" was.)
-11. What FTL tech explains the hyperlanes, and why do new lanes open at the frontier?
-12. Naming conventions and cultural flavours for the generated factions.
-
-**Presentation**
-13. Camera: fixed top-down, angled ¾ view, or zoomable between both?
-14. Music and audio direction.
-15. UI style (diegetic holograms vs clean flat UI).
-
----
+1. **PvP balance with no protection.** Open PvP with no safe zones or offline protection means a strong player can raid offline players freely. Should faction law response be strong enough to deter this, or is that intended?
+2. **PvP death:** when one player kills another, what does the killer gain (loot drop, bounty, captured ship)? Does PvP death follow the same successor rules?
+3. **Prisoners:** if a captain is captured during boarding, what happens: ransom, escape, execution (which ends that captain and triggers succession)?
+4. **Boarding presentation:** is an abstract boarding contest enough, or should there be a small minigame or tactical screen?
+5. **Ground invasion presentation:** abstract result screen, or a simple strategic sub-mode?
+6. **Server size vs. galaxy size:** with up to 8 players in different systems, how many high-detail systems can the host run? Is there a cap?
+7. **Time scale:** confirm or adjust the proposed 1 real minute = 1 in-game day.
+8. **Earth reachable?** If Earth's fate is generated, can it ever be found and visited as a late-game goal?
 
 ## 17. Glossary
 - **System:** a star system; a free-flight play space.
 - **Hyperlane:** a connection between systems used for jumping.
 - **Frontier:** uncharted or unclaimed systems at the edge of human space.
 - **History log:** the record of every simulated event, which drives the codex, news and rumours.
-- **Officer:** a named character who captains a ship or fills a specialist role.
+- **Officer:** a named character who captains a ship, fills a specialist role, or runs assets while their player is offline.
+- **Lost expansion:** a generated earlier wave of human expansion whose ruins and gates fill the frontier.
+- **Ancient gate:** a dormant long-range hyperlane gate built by the lost expansion.
+- **Marines:** crew used to board ships and capture stations and colonies.
 - **Legacy:** passing the player's assets to a successor when the captain dies.

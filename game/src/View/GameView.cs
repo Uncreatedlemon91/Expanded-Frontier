@@ -15,7 +15,9 @@ public partial class GameView : Node3D
 {
     const double InterpDelay = 0.075;
     const float ThrottleRate = 0.8f;   // throttle travel per second of held key
-    static readonly Vector3 CameraOffset = new(0, 70, 46);
+    // Closer than M1 so ships fill more of the screen (GDD §14.3); same ~57° angle.
+    static readonly Vector3 CameraOffset = new(0, 50, 33);
+    const float PlanetScale = 2.1f;   // visual only: planets sit well below the play plane
 
     public GameSession Session;
     public PlayerView View;
@@ -44,6 +46,7 @@ public partial class GameView : Node3D
     Vector3 _camTarget;
     Vector2 _lastAimDir = Vector2.Right;
     WorldEnvironment _env;
+    DirectionalLight3D _sun;
 
     sealed class ShipVisual
     {
@@ -60,12 +63,17 @@ public partial class GameView : Node3D
         AddChild(Camera);
         _env = new WorldEnvironment { Environment = BuildEnvironment() };
         AddChild(_env);
-        var sun = new DirectionalLight3D { LightEnergy = 0.9f, LightColor = new Color(1, 0.96f, 0.9f), ShadowEnabled = false };
-        AddChild(sun);
-        sun.RotationDegrees = new Vector3(-55, -35, 0);
-        var fill = new DirectionalLight3D { LightEnergy = 0.25f, LightColor = new Color(0.5f, 0.6f, 1f) };
+        // Key light from the system's star (tinted per system in BuildSystem), low enough to give planets a terminator.
+        _sun = new DirectionalLight3D
+        {
+            LightEnergy = 1.35f, LightColor = new Color(1, 0.96f, 0.9f), ShadowEnabled = true,
+            DirectionalShadowMaxDistance = 260, DirectionalShadowMode = DirectionalLight3D.ShadowMode.Parallel2Splits,
+        };
+        AddChild(_sun);
+        _sun.RotationDegrees = new Vector3(-38, -40, 0);
+        var fill = new DirectionalLight3D { LightEnergy = 0.12f, LightColor = new Color(0.45f, 0.58f, 1f) };
         AddChild(fill);
-        fill.RotationDegrees = new Vector3(-30, 150, 0);
+        fill.RotationDegrees = new Vector3(-25, 140, 0);
         _fx = new Node3D { Name = "Fx" };
         AddChild(_fx);
 
@@ -87,37 +95,90 @@ public partial class GameView : Node3D
             BackgroundMode = Godot.Environment.BGMode.Sky,
             Sky = new Sky { SkyMaterial = mat },
             AmbientLightSource = Godot.Environment.AmbientSource.Color,
-            AmbientLightColor = new Color(0.32f, 0.36f, 0.5f),
-            AmbientLightEnergy = 0.45f,
-            TonemapMode = Godot.Environment.ToneMapper.Filmic,
+            AmbientLightColor = new Color(0.22f, 0.27f, 0.38f),
+            AmbientLightEnergy = 0.28f,
+            TonemapMode = Godot.Environment.ToneMapper.Aces,
+            TonemapExposure = 1.05f,
             GlowEnabled = true,
-            GlowIntensity = 0.9f,
-            GlowBloom = 0.08f,
+            GlowIntensity = 0.8f,
+            GlowBloom = 0.05f,
             GlowHdrThreshold = 1.0f,
             GlowBlendMode = Godot.Environment.GlowBlendModeEnum.Additive,
         };
     }
 
+    // Cold, realistic space (GDD §14.3): blue-black, a faint galactic band with dust lanes, dense small stars.
     const string SkyShader = @"
 shader_type sky;
-uniform vec3 neb_a : source_color = vec3(0.16, 0.06, 0.26);
-uniform vec3 neb_b : source_color = vec3(0.03, 0.12, 0.24);
+uniform vec3 deep : source_color = vec3(0.006, 0.009, 0.02);
+uniform vec3 band_col : source_color = vec3(0.035, 0.05, 0.08);
+uniform vec3 neb_col : source_color = vec3(0.02, 0.045, 0.09);
 float hash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 float noise(vec3 x) {
     vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);
     return mix(mix(mix(hash(i), hash(i + vec3(1,0,0)), f.x), mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y),
                mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x), mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y), f.z);
 }
+float fbm(vec3 p) { float v = 0.0; float a = 0.5; for (int i = 0; i < 5; i++) { v += a * noise(p); p *= 2.03; a *= 0.5; } return v; }
+vec3 stars(vec3 d, float scale, float density, float size) {
+    vec3 sd = d * scale; vec3 cell = floor(sd); float h = hash(cell);
+    if (h < 1.0 - density) return vec3(0.0);
+    vec3 off = vec3(hash(cell + 1.7), hash(cell + 3.1), hash(cell + 5.3)) - 0.5;
+    float dist = length(fract(sd) - 0.5 - off * 0.6);
+    float b = smoothstep(size, 0.0, dist) * pow(hash(cell + 7.0), 3.0) * 3.0;
+    float t = hash(cell + 11.0);
+    vec3 tint = t < 0.15 ? vec3(1.0, 0.78, 0.6) : (t < 0.45 ? vec3(0.75, 0.85, 1.0) : vec3(1.0, 0.97, 0.94));
+    return tint * b;
+}
 void sky() {
     vec3 d = EYEDIR;
-    float n = noise(d * 2.5) * 0.55 + noise(d * 6.0) * 0.3 + noise(d * 13.0) * 0.15;
-    vec3 col = mix(neb_a, neb_b, noise(d * 1.7 + 4.0)) * smoothstep(0.42, 0.95, n) * 1.4;
-    vec3 sd = d * 260.0; vec3 cell = floor(sd); float h = hash(cell);
-    vec3 f = fract(sd) - 0.5;
-    float star = step(0.975, h) * smoothstep(0.32, 0.0, length(f));
-    col += star * vec3(0.85 + 0.15 * hash(cell + 3.0), 0.9, 1.0) * (0.6 + 2.0 * hash(cell + 7.0));
+    float band = exp(-pow(dot(d, normalize(vec3(0.8, 0.25, -0.55))) * 2.6, 2.0));
+    float n = fbm(d * 3.0);
+    vec3 col = deep + band_col * band * (0.35 + n);
+    col *= 1.0 - 0.65 * band * smoothstep(0.48, 0.72, fbm(d * 6.5 + 2.0));
+    col += neb_col * smoothstep(0.42, 0.85, fbm(d * 1.8 + 9.0));
+    col += stars(d, 520.0, 0.09 + 0.12 * band, 0.24) * 0.7;
+    col += stars(d, 210.0, 0.025, 0.2);
+    col += stars(d, 90.0, 0.012, 0.16) * 1.6;
     COLOR = col;
 }";
+
+    static GradientTexture2D _softDot;
+    static GradientTexture2D SoftDot => _softDot ??= new GradientTexture2D
+    {
+        Width = 32, Height = 32, Fill = GradientTexture2D.FillEnum.Radial,
+        FillFrom = new Vector2(0.5f, 0.5f), FillTo = new Vector2(0.5f, 0f),
+        Gradient = new Gradient { Offsets = new[] { 0f, 0.35f, 1f }, Colors = new[] { Colors.White, new Color(1, 1, 1, 0.35f), new Color(1, 1, 1, 0) } },
+    };
+
+    static Shader _planetShader;
+    static Shader PlanetShader => _planetShader ??= new Shader { Code = @"
+shader_type spatial;
+uniform vec3 base_col : source_color;
+uniform vec3 atmo_col : source_color;
+uniform float seed = 0.0;
+varying vec3 obj_n;
+float hash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float noise(vec3 x) {
+    vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(mix(hash(i), hash(i + vec3(1,0,0)), f.x), mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y),
+               mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x), mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y), f.z);
+}
+float fbm(vec3 p) { float v = 0.0; float a = 0.5; for (int i = 0; i < 6; i++) { v += a * noise(p); p *= 2.07; a *= 0.5; } return v; }
+void vertex() { obj_n = VERTEX; }
+void fragment() {
+    vec3 p = normalize(obj_n) * 2.2 + seed;
+    float warp = fbm(p * 1.3);
+    float bands = sin((obj_n.y + warp * 0.35) * 14.0) * 0.5 + 0.5;
+    float detail = fbm(p * 3.5 + warp);
+    vec3 col = base_col * (0.55 + 0.35 * detail + 0.2 * bands);
+    col = mix(col, col * vec3(0.8, 0.85, 0.95), smoothstep(0.55, 0.7, fbm(p * 6.0)));
+    ALBEDO = col;
+    ROUGHNESS = 0.92;
+    float rim = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
+    EMISSION = atmo_col * rim * 0.35;
+}
+" };
 
     // ------------------------------------------------------------------ Snapshots
 
@@ -186,6 +247,7 @@ void sky() {
 
         // Star
         var starColor = Assets.Rgb(sys.StarColor);
+        _sun.LightColor = starColor.Lerp(Colors.White, 0.55f);
         var star = new MeshInstance3D
         {
             Mesh = new SphereMesh { Radius = sys.StarRadius, Height = sys.StarRadius * 2, RadialSegments = 24, Rings = 12 },
@@ -199,7 +261,7 @@ void sky() {
             MaterialOverride = new StandardMaterial3D
             {
                 ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
-                BlendMode = BaseMaterial3D.BlendModeEnum.Add, AlbedoColor = new Color(starColor, 0.18f),
+                BlendMode = BaseMaterial3D.BlendModeEnum.Add, AlbedoColor = new Color(starColor, 0.1f),
             },
         };
         _systemRoot.AddChild(corona);
@@ -208,15 +270,19 @@ void sky() {
         _systemRoot.AddChild(starLight);
         starLight.Position = new Vector3(0, 40, 0);
 
-        // Planets
+        // Planets: smooth lit spheres with surface bands and an atmosphere rim, larger and deeper than the sim radius.
         foreach (var pl in sys.Planets)
         {
-            var planet = Assets.Model("planet");
             var pcol = Assets.Rgb(pl.Color);
-            Assets.Recolor(planet, new() { ["Planet"] = Assets.Solid(pcol, 0, 0.95f) });
+            float r = pl.Radius * PlanetScale;
+            var mat = new ShaderMaterial { Shader = PlanetShader };
+            mat.SetShaderParameter("base_col", pcol);
+            mat.SetShaderParameter("atmo_col", pcol.Lerp(new Color(0.55f, 0.75f, 1f), 0.6f));
+            mat.SetShaderParameter("seed", pl.Position.X * 0.013f + pl.Position.Y * 0.007f);
+            var planet = new MeshInstance3D { Mesh = new SphereMesh { Radius = 1, Height = 2, RadialSegments = 64, Rings = 32 }, MaterialOverride = mat };
             _systemRoot.AddChild(planet);
-            planet.Position = Assets.To3(pl.Position, -pl.Radius * 0.6f);
-            planet.Scale = Vector3.One * pl.Radius;
+            planet.Position = Assets.To3(pl.Position, -r * 1.15f);
+            planet.Scale = Vector3.One * r;
             planet.RotationDegrees = new Vector3(0, (float)GD.RandRange(0, 360), 15);
             _spinners.Add(planet);
             if (pl.Ringed)
@@ -224,12 +290,12 @@ void sky() {
                 var ring = Assets.Model("planet_ring");
                 Assets.Recolor(ring, new() { ["Planet"] = new StandardMaterial3D
                 {
-                    AlbedoColor = new Color(pcol.Lerp(Colors.White, 0.5f), 0.55f), Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
-                    CullMode = BaseMaterial3D.CullModeEnum.Disabled, ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+                    AlbedoColor = new Color(pcol.Lerp(new Color(0.8f, 0.78f, 0.72f), 0.6f), 0.45f), Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+                    CullMode = BaseMaterial3D.CullModeEnum.Disabled, Roughness = 1,
                 } });
                 _systemRoot.AddChild(ring);
                 ring.Position = planet.Position;
-                ring.Scale = Vector3.One * pl.Radius;
+                ring.Scale = Vector3.One * r;
                 ring.RotationDegrees = new Vector3(18, 0, 10);
             }
         }
@@ -282,9 +348,10 @@ void sky() {
         var dust = new MultiMesh
         {
             TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true,
-            Mesh = new QuadMesh { Size = new Vector2(1.2f, 1.2f), Material = new StandardMaterial3D
+            Mesh = new QuadMesh { Size = new Vector2(1.0f, 1.0f), Material = new StandardMaterial3D
             {
                 ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, VertexColorUseAsAlbedo = true,
+                AlbedoTexture = SoftDot,
                 BillboardMode = BaseMaterial3D.BillboardModeEnum.Enabled, Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
                 BlendMode = BaseMaterial3D.BlendModeEnum.Add,
             } },
@@ -297,8 +364,8 @@ void sky() {
             float depth = drng.Range(-260f, -60f);
             float s = drng.Range(0.6f, 2.2f) * (-depth / 120f);
             dust.SetInstanceTransform(i, new Transform3D(Basis.Identity.Scaled(Vector3.One * s), new Vector3(p.X, depth, p.Y)));
-            float b = drng.Range(0.25f, 0.9f);
-            dust.SetInstanceColor(i, new Color(b * 0.8f, b * 0.9f, b, 1));
+            float b = drng.Range(0.12f, 0.45f);
+            dust.SetInstanceColor(i, new Color(b * 0.75f, b * 0.85f, b, 1));
         }
         _systemRoot.AddChild(new MultiMeshInstance3D { Multimesh = dust, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
     }

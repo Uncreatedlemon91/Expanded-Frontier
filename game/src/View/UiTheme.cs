@@ -2,7 +2,7 @@ using Godot;
 
 namespace ExpandedFrontier.View;
 
-/// <summary>Clean flat UI (GDD §14.1): dark translucent panels, thin cyan accents, readable type.</summary>
+/// <summary>Thin-line military UI (GDD §14.3): dark translucent cut-corner panels, hairline cyan accents, monospace numbers.</summary>
 public static class UiTheme
 {
     public static readonly Color Bg = new(0.035f, 0.05f, 0.08f, 0.9f);
@@ -14,9 +14,19 @@ public static class UiTheme
     public static readonly Color Bad = new(1f, 0.4f, 0.35f);
     public static readonly Color Warn = new(1f, 0.8f, 0.3f);
 
-    public static StyleBoxFlat Box(Color bg, Color border, int borderWidth = 1, int radius = 4, int pad = 10)
+    /// <summary>IFF colours for the HUD: cyan for us and other captains, amber for neutrals, red for hostiles.</summary>
+    public static readonly Color Friendly = new(0.3f, 0.85f, 1f);
+    public static readonly Color Neutral = new(1f, 0.72f, 0.25f);
+    public static readonly Color Hostile = new(1f, 0.3f, 0.25f);
+
+    static Font _mono, _monoBold;
+    public static Font Mono => _mono ??= GD.Load<FontFile>("res://assets/fonts/JetBrainsMono-Regular.ttf");
+    public static Font MonoBold => _monoBold ??= GD.Load<FontFile>("res://assets/fonts/JetBrainsMono-Bold.ttf");
+
+    /// <summary>A panel with chamfered (cut) corners: a corner radius drawn with a single segment.</summary>
+    public static StyleBoxFlat Box(Color bg, Color border, int borderWidth = 1, int radius = 7, int pad = 10)
     {
-        var s = new StyleBoxFlat { BgColor = bg, BorderColor = border };
+        var s = new StyleBoxFlat { BgColor = bg, BorderColor = border, CornerDetail = 1, AntiAliasing = true };
         s.SetBorderWidthAll(borderWidth);
         s.SetCornerRadiusAll(radius);
         s.SetContentMarginAll(pad);

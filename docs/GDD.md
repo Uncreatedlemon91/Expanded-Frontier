@@ -403,7 +403,7 @@ Set after a graphical run-through of the M1 build, against reference shots of ha
 - **Scale:** ship sizes stay as tuned for gameplay. Stations, jump gates and planets become much larger and more detailed, so a station is a landmark and the world feels massive.
 - **Weapons and effects:** cannons fire long, thin tracer streaks; lasers are crisp beam lines; missiles leave smoke trails. Muzzle flashes, spark and debris impacts, shield ripples, layered explosions with debris and lingering smoke, and visible engine plumes that scale with throttle.
 - **HUD:** thin-line military style: segmented arcs around the player's ship, hatched bars, monospace numbers, angular cut-corner panels, corner brackets on targets and a framed radar. Colour codes: cyan for the player, amber for neutral, red for hostile.
-- **Rollout [Proposed]:** in stages, each checked with a re-rendered run-through: (1) lighting, sky, planets and camera; (2) materials and decal shader; (3) faction ship models and larger stations/gates; (4) weapons and effects; (5) HUD.
+- **Rollout [Done]:** built in stages, each checked with a re-rendered run-through: (1) lighting, sky, planets and camera; (2) materials and decal shader; (3) faction ship models and larger stations/gates; (4) weapons and effects; (5) HUD. The HUD's monospace face is JetBrains Mono (Apache 2.0, see CREDITS.md).
 
 ---
 

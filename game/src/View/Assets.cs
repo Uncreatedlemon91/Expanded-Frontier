@@ -15,12 +15,14 @@ public static class Assets
     public static readonly Color Trader = new(1f, 0.75f, 0.25f);
     public static readonly Color Pirate = new(1f, 0.25f, 0.2f);
     public static readonly Color Patrol = new(0.55f, 0.65f, 1f);
+    public static readonly Color Hunter = new(0.75f, 0.9f, 0.55f);
 
     public static Color FactionColor(Faction f, bool self) => f switch
     {
         Faction.Player => self ? PlayerSelf : PlayerOther,
         Faction.Trader => Trader,
         Faction.Pirate => Pirate,
+        Faction.Hunter => Hunter,
         _ => Patrol,
     };
 

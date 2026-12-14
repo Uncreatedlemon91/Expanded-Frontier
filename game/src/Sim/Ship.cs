@@ -118,7 +118,10 @@ public sealed class Ship
     public int LastAttackerShipId = -1;
     public Dictionary<int, float> RecentAttackers = new();   // shipId -> world time of last hit
     public float ScanCooldown;
-    public float WarpInTimer;           // seconds of jump-in effect remaining (visual + brief invulnerability)
+    public float WarpInTimer;
+    public int CaptainId = -1;          // the persistent NPC captain flying it (Living.cs)
+    public bool Outlaw;                 // an NPC that ran from a patrol: fair game for patrols and hunters
+    public bool DistressSent;           // seconds of jump-in effect remaining (visual + brief invulnerability)
 
     public bool IsPlayer => PlayerId >= 0;
     public Vector2 Forward => new(MathF.Cos(Heading), MathF.Sin(Heading));

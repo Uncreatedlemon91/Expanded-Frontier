@@ -141,7 +141,11 @@ public sealed class SystemSnapshot
 }
 
 public sealed class MarketRow { public string Good; public int Stock, Buy, Sell; }
-public sealed class JobView { public int Id; public JobKind Kind; public string Title; public int Reward, Progress, Amount; public float DaysLeft; public int TargetStationId, TargetSystemId; }
+public sealed class JobView { public int Id; public JobKind Kind; public string Title, Poster, Good; public int Reward, Progress, Amount; public float DaysLeft; public int TargetStationId, TargetSystemId; }
+public sealed class NewsView { public string Text; public float AgeDays; public int Importance, SystemId; }
+public sealed class PriceIntelView { public int StationId; public float AgeDays; public Dictionary<string, int> Buy = new(), Sell = new(); }
+public sealed class EventView { public int SystemId; public EventKind Kind; public float AgeDays; public string Text; }
+public sealed class NotableView { public string Name, Role, Record; public int Renown; public bool IsYou; }
 public sealed class OtherPlayerView { public int Id; public string Name; public int SystemId; public bool Docked, Connected; }
 
 /// <summary>Private state for one player: credits, ship, cargo, jobs and, when docked, the station's market.</summary>
@@ -169,12 +173,20 @@ public sealed class PlayerView
     public List<MarketRow> Market = new();
     public List<JobView> StationJobs = new();
     public List<OtherPlayerView> Players = new();
+    // The living galaxy: what this captain knows, and who they are in it.
+    public int Renown, Rank, RankOutOf;
+    public List<EventView> KnownEvents = new();     // active events this captain has heard of (always sent, for the map)
+    public List<NewsView> News = new();             // docked only: news this captain has heard, newest first
+    public List<string> Remarks = new();            // docked only: what the locals say about you
+    public List<NotableView> Notables = new();      // docked only: the most famous names in the sector
+    public List<string> BoardLog = new();           // docked only: who posted and took work here
+    public List<PriceIntelView> PriceIntel = new(); // docked only: last-known prices elsewhere
 
     static readonly JsonSerializerOptions Opts = new() { IncludeFields = true };
 
     static JobView ToView(World w, Job j) => new()
     {
-        Id = j.Id, Kind = j.Kind, Title = j.Title, Reward = j.Reward, Progress = j.Progress, Amount = j.Amount,
+        Id = j.Id, Kind = j.Kind, Title = j.Title, Poster = j.Poster, Good = j.Good, Reward = j.Reward, Progress = j.Progress, Amount = j.Amount,
         DaysLeft = j.DeadlineDay - w.Day, TargetStationId = j.TargetStationId, TargetSystemId = j.TargetSystemId,
     };
 
@@ -197,13 +209,30 @@ public sealed class PlayerView
                 { Id = o.Id, Name = o.Name, SystemId = o.Ship.SystemId, Docked = o.IsDocked, Connected = o.Connected }).ToList(),
         };
         p.PendingMessages.Clear();
+        v.Renown = p.Renown;
+        foreach (var e in w.Living.Events)
+        {
+            if (e.StartNewsId < 0 || !p.Intel.Knows(e.StartNewsId) || (e.EndNewsId >= 0 && p.Intel.Knows(e.EndNewsId))) continue;
+            v.KnownEvents.Add(new EventView { SystemId = e.SystemId, Kind = e.Kind, AgeDays = w.Day - e.StartDay, Text = w.NewsById(e.StartNewsId)?.Text });
+        }
         if (p.IsDocked)
         {
+            var st = w.Galaxy.StationById(p.DockedStationId);
+            v.News = p.Intel.News.Keys.Select(w.NewsById).Where(n => n != null).OrderByDescending(n => n.Day).Take(30)
+                .Select(n => new NewsView { Text = n.Text, AgeDays = w.Day - n.Day, Importance = n.Importance, SystemId = n.SystemId }).ToList();
+            v.Remarks = w.RemarksAt(p, st).ToList();
+            var notables = w.Notables();
+            v.Rank = notables.FindIndex(n => n.IsPlayer && n.PlayerId == p.Id) + 1;
+            v.RankOutOf = notables.Count;
+            v.Notables = notables.Take(10).Select(n => new NotableView { Name = n.Name, Role = n.Role, Record = n.Record, Renown = n.Renown, IsYou = n.IsPlayer && n.PlayerId == p.Id }).ToList();
+            v.BoardLog = w.BoardLogAt(st.Id).Reverse().Select(b => $"{World.Age(w.Day - b.Day)}: {b.Text}").ToList();
+            v.PriceIntel = p.Intel.Prices.Values.Where(r => r.StationId != st.Id)
+                .Select(r => new PriceIntelView { StationId = r.StationId, AgeDays = w.Day - r.Day, Buy = r.Buy, Sell = r.Sell }).ToList();
             var m = w.Economy.Markets[p.DockedStationId];
             foreach (var g in Defs.Goods)
                 if (m.Trades(g.Id))
                     v.Market.Add(new MarketRow { Good = g.Id, Stock = (int)m.Stock[g.Id], Buy = m.BuyPrice(g.Id), Sell = m.SellPrice(g.Id) });
-            v.StationJobs = w.StationJobs[p.DockedStationId].Select(j => ToView(w, j)).ToList();
+            v.StationJobs = w.JobsAt(p.DockedStationId).Select(j => ToView(w, j)).ToList();
         }
         return v;
     }
@@ -215,12 +244,14 @@ public sealed class PlayerView
 /// <summary>Host save file: the seed regenerates the galaxy; only dynamic state is stored.</summary>
 public sealed class SaveGame
 {
-    public int Version = 1;
+    public int Version = 2;
     public ulong Seed;
     public float Time;
     public int NextJobId;
     public Dictionary<int, Dictionary<string, float>> MarketStock = new();
     public List<SavedPlayer> Players = new();
+    /// <summary>v2: the whole living galaxy (captains, news, station knowledge, jobs, events). Null in v1 saves.</summary>
+    public LivingState Living;
 
     public sealed class SavedPlayer
     {
@@ -231,13 +262,16 @@ public sealed class SaveGame
         public float HullHp;
         public Dictionary<string, int> Cargo = new();
         public List<Job> Jobs = new();
+        public int Renown;
+        public Knowledge Intel;
+        public List<Deed> Deeds;
     }
 
     static readonly JsonSerializerOptions Opts = new() { IncludeFields = true, WriteIndented = true };
 
     public static SaveGame From(World w)
     {
-        var s = new SaveGame { Seed = w.Galaxy.Seed, Time = w.Time, NextJobId = w.NextJobId };
+        var s = new SaveGame { Seed = w.Galaxy.Seed, Time = w.Time, NextJobId = w.NextJobId, Living = w.Living };
         foreach (var (id, m) in w.Economy.Markets) s.MarketStock[id] = new Dictionary<string, float>(m.Stock);
         foreach (var p in w.Players.Values)
             s.Players.Add(new SavedPlayer
@@ -248,6 +282,7 @@ public sealed class SaveGame
                 HullHp = p.Dead ? -1 : p.Ship.HullHp,
                 Cargo = p.Dead ? new() : new Dictionary<string, int>(p.Ship.Cargo),
                 Jobs = p.Jobs.ToList(),
+                Renown = p.Renown, Intel = p.Intel, Deeds = p.Deeds,
             });
         return s;
     }
@@ -260,6 +295,7 @@ public sealed class SaveGame
         foreach (var (id, stock) in MarketStock)
             if (w.Economy.Markets.TryGetValue(id, out var m))
                 foreach (var (g, v) in stock) if (m.Stock.ContainsKey(g)) m.Stock[g] = v;
+        if (Living != null) w.LoadLiving(Living);
         return w;
     }
 
@@ -274,6 +310,9 @@ public sealed class SaveGame
         if (sp.HullHp > 0) p.Ship.HullHp = MathF.Min(sp.HullHp, p.Ship.Stats.HullMax);
         p.Ship.Cargo = new Dictionary<string, int>(sp.Cargo);
         p.Jobs = sp.Jobs.ToList();
+        p.Renown = sp.Renown;
+        if (sp.Intel != null) p.Intel = sp.Intel;
+        if (sp.Deeds != null) p.Deeds = sp.Deeds;
         p.DockedStationId = p.HomeStationId;
         p.Ship.SystemId = w.Galaxy.StationById(p.HomeStationId).SystemId;
         p.Message($"Welcome back, Captain {p.Name}. Docked at {w.Galaxy.StationById(p.HomeStationId).Name}.");

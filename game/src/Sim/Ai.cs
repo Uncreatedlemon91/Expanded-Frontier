@@ -97,6 +97,46 @@ public abstract class AiBrain
         s.Input.Boost = boost && d > 150 && facing > 0.95f && s.Heat < s.Stats.HeatCapacity * 0.5f;
     }
 
+    /// <summary>Follows a route gate by gate. Returns true while still travelling (do nothing else this tick).</summary>
+    protected bool Travel(World w, Ship s, List<int> route, bool boost = false)
+    {
+        if (route == null || route.Count == 0) return false;
+        if (route[0] == s.SystemId) { route.RemoveAt(0); return route.Count > 0; }
+        var gate = w.Galaxy.GateTo(s.SystemId, route[0]);
+        if (Vector2.Distance(s.Pos, gate.Position) < Defs.GateRange * 0.7f)
+        {
+            route.RemoveAt(0);
+            w.JumpShip(s, gate);
+            return true;
+        }
+        FlyTo(w, s, gate.Position, 4f, boost);
+        return true;
+    }
+
+    List<int> _homeRoute;
+
+    /// <summary>Flies back to a home station (and docks) or to a hideout point (and disappears into it).</summary>
+    protected void ReturnHome(World w, Ship s, int systemId, int stationId, Vector2 point, bool boost = false)
+    {
+        if (s.SystemId != systemId)
+        {
+            _homeRoute ??= w.Galaxy.Route(s.SystemId, systemId);
+            if (!Travel(w, s, _homeRoute, boost)) _homeRoute = null;
+            return;
+        }
+        if (stationId >= 0)
+        {
+            var st = w.Galaxy.StationById(stationId);
+            FlyTo(w, s, st.Position, 4f, boost);
+            if (Vector2.Distance(s.Pos, st.Position) < Defs.DockRange * 0.8f) w.ShipDocks(s, st);
+        }
+        else
+        {
+            FlyTo(w, s, point, 6f, boost);
+            if (Vector2.Distance(s.Pos, point) < 14f) w.ShipToLair(s);
+        }
+    }
+
     /// <summary>If a station or asteroid sits on the path to the goal, aim past its edge instead.</summary>
     protected static Vector2 AvoidObstacles(World w, Ship s, Vector2 goal)
     {
@@ -167,29 +207,14 @@ public sealed class TraderAi : AiBrain
         if (s.LastAttackerShipId >= 0) { PanicTimer = 6f; s.LastAttackerShipId = -1; }
         if (PanicTimer > 0) PanicTimer -= dt;
 
-        Vector2 goal;
-        if (Route.Count > 0)
+        if (Travel(w, s, Route, boost: PanicTimer > 0)) return;
+        var st = w.Galaxy.StationById(DestStationId);
+        if (Vector2.Distance(s.Pos, st.Position) < Defs.DockRange * 0.8f)
         {
-            var gate = w.Galaxy.GateTo(s.SystemId, Route[0]);
-            goal = gate.Position;
-            if (Vector2.Distance(s.Pos, goal) < Defs.GateRange * 0.7f)
-            {
-                Route.RemoveAt(0);
-                w.JumpShip(s, gate);
-                return;
-            }
+            w.TraderArrived(s, st);
+            return;
         }
-        else
-        {
-            var st = w.Galaxy.StationById(DestStationId);
-            goal = st.Position;
-            if (Vector2.Distance(s.Pos, goal) < Defs.DockRange * 0.8f)
-            {
-                w.TraderArrived(s, st);
-                return;
-            }
-        }
-        FlyTo(w, s, goal, 4f, boost: PanicTimer > 0);
+        FlyTo(w, s, st.Position, 4f, boost: PanicTimer > 0);
     }
 }
 
@@ -200,10 +225,25 @@ public sealed class PirateAi : AiBrain
     public Vector2 Wander;
     public float WanderTimer, FleeTimer, ScanTimer;
     public float OrbitDir = 1;
+    // A captain's raid: travel out along Route, hunt around Home until RaidEnds, then go back to the lair to repair.
+    public List<int> Route = new();
+    public float RaidEnds = float.MaxValue;
+    public int LairSystemId = -1, LairStationId = -1, EventId = -1;
+    public Vector2 Lair;
+    public bool Returning;
 
     public override void Think(World w, Ship s, float dt)
     {
         ScanTimer -= dt;
+        bool canGoHome = LairSystemId >= 0;
+        if (canGoHome && !Returning && FleeTimer <= 0 && (w.Time > RaidEnds || s.HullHp < s.Stats.HullMax * 0.4f)) { Returning = true; TargetId = -1; }
+        if (Returning)
+        {
+            if (s.LastAttackerShipId >= 0 && FleeTimer <= 0) { FleeTimer = 3f; s.LastAttackerShipId = -1; }
+            if (FleeTimer > 0) FleeTimer -= dt;
+            ReturnHome(w, s, LairSystemId, LairStationId, Lair, boost: FleeTimer > 0);
+            return;
+        }
         var target = TargetId >= 0 ? w.Systems[s.SystemId].Get(TargetId) : null;
         if (target == null || target.Dead || Vector2.Distance(target.Pos, Home) > 360) { TargetId = -1; target = null; }
 
@@ -219,6 +259,8 @@ public sealed class PirateAi : AiBrain
             s.Input.Fire = false;
             return;
         }
+
+        if (target == null && Travel(w, s, Route)) return;
 
         if (target == null && ScanTimer <= 0)
         {
@@ -246,6 +288,8 @@ public sealed class PatrolAi : AiBrain
 {
     public int WaypointIndex;
     public float ScanTimer;
+    public int HomeStationId = -1;
+    public float DutyEnds = float.MaxValue;   // after a tour of duty the crew docks to rest
 
     public override void Think(World w, Ship s, float dt)
     {
@@ -260,11 +304,70 @@ public sealed class PatrolAi : AiBrain
         }
         if (target != null) { Attack(s, target, dt, s.Id % 2 == 0 ? 1 : -1); return; }
 
+        if (HomeStationId >= 0 && w.Time > DutyEnds)
+        {
+            var home = w.Galaxy.StationById(HomeStationId);
+            ReturnHome(w, s, home.SystemId, HomeStationId, home.Position);
+            return;
+        }
+
         var sys = w.Galaxy.Systems[s.SystemId];
         int n = sys.Stations.Count + sys.Gates.Count;
         int idx = WaypointIndex % n;
         var wp = idx < sys.Stations.Count ? sys.Stations[idx].Position + new Vector2(30, 0) : sys.Gates[idx - sys.Stations.Count].Position * 0.85f;
         if (Vector2.Distance(s.Pos, wp) < 15) WaypointIndex++;
         FlyTo(w, s, wp, 8f);
+    }
+}
+
+/// <summary>
+/// A bounty hunter on a contract: travels to the hunting ground, goes after the named quarry (or any pirate there),
+/// and heads home when the contract is done, voided, out of time, or the ship is too badly hurt.
+/// </summary>
+public sealed class HunterAi : AiBrain
+{
+    public int JobId = -1, QuarryId = -1, HuntSystemId, HomeStationId;
+    public List<int> Route = new();
+    public float GiveUpAt, ScanTimer, LoiterTimer;
+    public Vector2 Loiter;
+    public bool Returning;
+
+    public override void Think(World w, Ship s, float dt)
+    {
+        if (!Returning && (w.Time > GiveUpAt || !w.NpcJobLive(JobId) || s.HullHp < s.Stats.HullMax * 0.35f)) { Returning = true; TargetId = -1; }
+        if (Returning)
+        {
+            var home = w.Galaxy.StationById(HomeStationId);
+            ReturnHome(w, s, home.SystemId, HomeStationId, home.Position, boost: s.HullHp < s.Stats.HullMax * 0.35f);
+            return;
+        }
+        if (Travel(w, s, Route)) return;
+        if (s.SystemId != HuntSystemId) { Route = w.Galaxy.Route(s.SystemId, HuntSystemId); return; }
+
+        var target = TargetId >= 0 ? w.Systems[s.SystemId].Get(TargetId) : null;
+        if (target == null || target.Dead || !w.IsHostile(s, target)) { TargetId = -1; target = null; }
+        ScanTimer -= dt;
+        if (ScanTimer <= 0)
+        {
+            ScanTimer = 0.6f;
+            var quarry = QuarryId >= 0 ? w.CaptainById(QuarryId) : null;
+            var qs = quarry != null && quarry.State == CaptainState.Flying ? w.Systems[s.SystemId].Get(quarry.ShipId) : null;
+            var t = qs != null && qs.WarpInTimer <= 0 ? qs : w.FindNearestHostile(s, 220f);
+            if (t != null) { TargetId = t.Id; target = t; }
+        }
+        if (target != null) { Attack(s, target, dt, s.Id % 2 == 0 ? 1 : -1); return; }
+
+        // Nobody in sight: sweep the places pirates hide.
+        LoiterTimer -= dt;
+        if (LoiterTimer <= 0 || Vector2.Distance(s.Pos, Loiter) < 15)
+        {
+            LoiterTimer = 20f;
+            var sys = w.Galaxy.Systems[s.SystemId];
+            var quarry = QuarryId >= 0 ? w.CaptainById(QuarryId) : null;
+            if (quarry != null && quarry.HomeSystemId == s.SystemId && (s.Id + (int)w.Time) % 2 == 0) Loiter = w.LairPoint(quarry) + new Vector2(30, 0);
+            else if (sys.Asteroids.Count > 0) Loiter = sys.Asteroids[(int)(w.Time / 20) % sys.Asteroids.Count].Center + new Vector2(0, 40);
+            else Loiter = sys.Gates.Count > 0 ? sys.Gates[0].Position * 0.7f : Vector2.Zero;
+        }
+        FlyTo(w, s, Loiter, 8f);
     }
 }

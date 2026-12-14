@@ -63,7 +63,7 @@ public partial class Hud : Control
 
     public void AddMessage(string text)
     {
-        var l = UiTheme.Label("› " + text, 13, text.Contains("WANTED") || text.Contains("destroyed") ? UiTheme.Bad
+        var l = UiTheme.Label("› " + text, 13, text.Contains("WANTED") || text.Contains("destroyed") || text.Contains("Distress") || text.StartsWith("Contract void") ? UiTheme.Bad
                                        : text.Contains("Paid") || text.Contains("Bounty collected") || text.Contains("complete") ? UiTheme.Good : UiTheme.Text);
         l.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         l.CustomMinimumSize = new Vector2(560, 0);

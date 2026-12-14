@@ -10,7 +10,8 @@ namespace ExpandedFrontier.View;
 /// <summary>
 /// Root of the game: input bindings, main/pause menus, and wiring between the session and the views.
 /// Command-line options (after "--"): --server, --host, --join=ADDR, --port=N, --name=NAME, --seed=N, --new,
-/// --save=PATH, --autopilot, --screenshot=PATH, --shot-delay=S, --dock-shot=PATH, --map-shot=PATH, --menu-shot=PATH, --quit-after=S, --start-system=N.
+/// --save=PATH, --autopilot, --screenshot=PATH, --shot-delay=S, --dock-shot=PATH, --dock-delay=S, --dock-tab=N, --map-shot=PATH, --menu-shot=PATH,
+/// --quit-after=S, --start-system=N.
 /// </summary>
 public partial class Main : Node
 {
@@ -242,6 +243,7 @@ public partial class Main : Node
         _uiRoot.AddChild(_hud);
         _uiRoot.MoveChild(_hud, 0);
         _dock = new DockMenu { Session = _session, Game = _game, Visible = false };
+        if (_args.TryGetValue("dock-tab", out var tab) && int.TryParse(tab, out var tabIndex)) _dock.InitialTab = tabIndex;
         _uiRoot.AddChild(_dock);
         _uiRoot.MoveChild(_dock, 1);
         _map = new GalaxyMap { Session = _session, Game = _game, Visible = false };
@@ -324,7 +326,8 @@ public partial class Main : Node
         }
         if (_startedAt < 0 || _game == null) return;
         double since = _clock - _startedAt;
-        if (_args.TryGetValue("dock-shot", out var dockPath) && !_dockShotTaken && since > 2.5 && _dock.Visible)
+        double dockDelay = _args.TryGetValue("dock-delay", out var dd2) && double.TryParse(dd2, out var ddv) ? ddv : 2.5;
+        if (_args.TryGetValue("dock-shot", out var dockPath) && !_dockShotTaken && since > dockDelay && _dock.Visible)
         {
             _dockShotTaken = true;
             Screenshot(dockPath);

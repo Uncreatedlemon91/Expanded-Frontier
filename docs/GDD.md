@@ -414,6 +414,7 @@ Set after a graphical run-through of the M1 build, against reference shots of ha
 Goal: prove the core feel and loop is fun, **and that it works networked**, before building the deep simulation.
 
 > **Status: M1 playable build done, now with the sim-lite flight model from §8.1.** See `docs/DEVELOPMENT.md` for what is in it and which simplifications are left for later milestones.
+> **M2 groundwork:** the living-galaxy layer from `docs/LIVING_GALAXY_PLAN.md` is in: persistent NPC captains, jobs from needs that NPCs also take, events on their own clock, news and prices that travel (§12), shared renown and local memory of player deeds. Factions and reputation (§7) build on it next.
 
 **In scope**
 - 3–6 hand-placed or simply generated systems connected by hyperlanes

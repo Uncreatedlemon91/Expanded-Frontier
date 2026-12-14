@@ -13,7 +13,7 @@ public sealed class Market
 
     public const float BuySpread = 1.06f;   // player pays this much over mid price
     public const float SellSpread = 0.94f;  // player receives this much of mid price
-    public const float DriftPerTick = 0.004f;
+    public const float DriftPerTick = 0.004f;   // core stations only: imports from beyond the map
 
     public bool Trades(string good) => Target.ContainsKey(good);
 
@@ -46,28 +46,39 @@ public sealed class Market
         return m;
     }
 
-    /// <summary>Run production for <paramref name="days"/> in-game days.</summary>
-    public void Produce(StationTypeDef type, float days)
+    /// <summary>
+    /// Run production for <paramref name="days"/> in-game days. Markets only change through production, consumption and
+    /// real deliveries, except that <paramref name="imports"/> (core stations, fed by the wider human space beyond the map)
+    /// slowly pulls stock back toward normal. A <paramref name="halted"/> station (an accident, GDD §6.2) makes nothing.
+    /// </summary>
+    public void Produce(StationTypeDef type, float days, bool imports = true, bool halted = false)
     {
-        foreach (var r in type.Recipes)
+        if (!halted)
         {
-            float eff = 1f;
-            foreach (var (good, perDay) in r.Inputs)
+            foreach (var r in type.Recipes)
             {
-                float need = perDay * days;
-                float have = Stock.GetValueOrDefault(good);
-                if (need > 0) eff = MathF.Min(eff, have / need);
+                float eff = 1f;
+                foreach (var (good, perDay) in r.Inputs)
+                {
+                    float need = perDay * days;
+                    float have = Stock.GetValueOrDefault(good);
+                    if (need > 0) eff = MathF.Min(eff, have / need);
+                }
+                eff = Math.Clamp(eff, 0f, 1f);
+                foreach (var (good, perDay) in r.Inputs)
+                    if (Stock.ContainsKey(good)) Stock[good] = MathF.Max(0, Stock[good] - perDay * days * eff);
+                // A skeleton crew keeps some output going on its own (e.g. miners with hand tools).
+                float outEff = MathF.Max(eff, r.Floor);
+                foreach (var (good, perDay) in r.Outputs)
+                    if (Stock.ContainsKey(good)) Stock[good] = MathF.Min(Target[good] * 4, Stock[good] + perDay * days * outEff);
             }
-            eff = Math.Clamp(eff, 0f, 1f);
-            foreach (var (good, perDay) in r.Inputs)
-                if (Stock.ContainsKey(good)) Stock[good] = MathF.Max(0, Stock[good] - perDay * days * eff);
-            foreach (var (good, perDay) in r.Outputs)
-                if (Stock.ContainsKey(good)) Stock[good] = MathF.Min(Target[good] * 4, Stock[good] + perDay * days * eff);
         }
-        // Background trade not represented by ships keeps markets from collapsing completely.
+        if (!imports) return;
         foreach (var good in Target.Keys.ToList())
             Stock[good] += (Target[good] - Stock[good]) * DriftPerTick;
     }
+
+    public float Shortage(string good) => Target.TryGetValue(good, out var t) ? Stock.GetValueOrDefault(good) / t : 1f;
 
     public float Take(string good, float amount)
     {
@@ -96,6 +107,9 @@ public sealed class Economy
         return e;
     }
 
+    /// <summary>Stations whose production is stopped (by world events).</summary>
+    public HashSet<int> Halted = new();
+
     public void Step(Galaxy g, float dt)
     {
         TickTimer += dt;
@@ -103,7 +117,8 @@ public sealed class Economy
         {
             TickTimer -= Defs.EconomyTick;
             float days = Defs.EconomyTick / Defs.DayLength;
-            foreach (var st in g.Stations) Markets[st.Id].Produce(st.Type, days);
+            foreach (var st in g.Stations)
+                Markets[st.Id].Produce(st.Type, days, imports: g.Systems[st.SystemId].Security == Security.Core, halted: Halted.Contains(st.Id));
         }
     }
 

@@ -17,6 +17,8 @@ public static class HullPaint
     public static readonly Livery Player = new(new Color(0.6f, 0.59f, 0.53f), new Color(0.47f, 0.47f, 0.43f), new Color(0.16f, 0.5f, 0.7f), 0.45f, Prefix: "EF-");
     public static readonly Livery Trader = new(new Color(0.36f, 0.39f, 0.23f), new Color(0.6f, 0.54f, 0.38f), new Color(0.95f, 0.68f, 0.1f), 0.65f, Hazard: true, Prefix: "TR-");
     public static readonly Livery Patrol = new(new Color(0.86f, 0.87f, 0.87f), new Color(0.72f, 0.74f, 0.76f), new Color(0.95f, 0.4f, 0.1f), 0.18f, Prefix: "PV-");
+    // Bounty hunters: independent gunmetal-blue hulls with yellow accents, kept in better repair than pirates.
+    public static readonly Livery Hunter = new(new Color(0.24f, 0.29f, 0.34f), new Color(0.33f, 0.36f, 0.38f), new Color(0.95f, 0.8f, 0.15f), 0.5f, Prefix: "BH-");
     public static readonly Livery Pirate = new(new Color(0.15f, 0.16f, 0.17f), new Color(0.3f, 0.2f, 0.14f), new Color(0.72f, 0.09f, 0.07f), 0.9f);
     public static readonly Livery Station = new(new Color(0.7f, 0.71f, 0.72f), new Color(0.63f, 0.65f, 0.68f), Colors.White, 0.3f, Panel: 2.2f);
     public static readonly Livery Den = new(new Color(0.2f, 0.19f, 0.18f), new Color(0.33f, 0.22f, 0.15f), Colors.White, 0.95f, Panel: 2.0f);
@@ -27,6 +29,7 @@ public static class HullPaint
         Faction.Player => Player,
         Faction.Trader => Trader,
         Faction.Pirate => Pirate,
+        Faction.Hunter => Hunter,
         _ => Patrol,
     };
 

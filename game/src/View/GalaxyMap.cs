@@ -62,6 +62,13 @@ public partial class GalaxyMap : Control
             string stations = string.Join(", ", s.Stations.Select(x => x.Type.Name));
             DrawString(font, p + new Vector2(-110, 76), stations, HorizontalAlignment.Center, 220, 12, UiTheme.Dim);
             if (v.Wanted.ContainsKey(s.Id)) DrawString(font, p + new Vector2(-60, -28), "WANTED", HorizontalAlignment.Center, 120, 13, UiTheme.Bad);
+            int e = 0;
+            foreach (var ev in v.KnownEvents.Where(x => x.SystemId == s.Id))
+            {
+                string what = ev.Kind switch { EventKind.Blockade => "BLOCKADE", EventKind.Accident => "ACCIDENT", _ => "CRACKDOWN" };
+                DrawString(font, p + new Vector2(-90, -46 - 16 * e++), $"! {what} (heard {World.Age(ev.AgeDays)})", HorizontalAlignment.Center, 180, 13,
+                    ev.Kind == EventKind.Blockade ? UiTheme.Bad : UiTheme.Warn);
+            }
             int k = 0;
             foreach (var o in v.Players.Where(o => o.Connected && o.SystemId == s.Id))
                 DrawString(font, p + new Vector2(24, -10 + 14 * k++), o.Name, HorizontalAlignment.Left, -1, 13, Assets.PlayerOther);
@@ -70,6 +77,7 @@ public partial class GalaxyMap : Control
         float ly = size.Y - 70;
         DrawString(font, new Vector2(60, ly), "Core: patrols respond fast.   Border: slower law, pirates present.   Lawless: no law at all.",
             HorizontalAlignment.Left, -1, 14, UiTheme.Dim);
-        DrawString(font, new Vector2(60, ly + 22), "Blue ring: you are here.   Yellow ring: a job target.", HorizontalAlignment.Left, -1, 14, UiTheme.Dim);
+        DrawString(font, new Vector2(60, ly + 22), "Blue ring: you are here.   Yellow ring: a job target.   ! Events you have heard of (they may already be over).",
+            HorizontalAlignment.Left, -1, 14, UiTheme.Dim);
     }
 }

@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace ExpandedFrontier.Sim;
 
-public enum JobKind : byte { Delivery = 0, Bounty = 1 }
+public enum JobKind : byte { Delivery = 0, Bounty = 1, Supply = 2, Wanted = 3 }
 
 public sealed class Job
 {
@@ -17,6 +17,12 @@ public sealed class Job
     public int Reward;
     public float DeadlineDay;
     public string Title;
+    public string Poster;               // who is paying: a quartermaster, a hauling company, a patrol command
+    public string Good;                 // supply runs: what to bring
+    public int TargetCaptainId = -1;    // wanted contracts: who
+    public List<int> Boards = new();    // stations whose job board shows it
+    public float PostedDay;
+    public bool Urgent;                 // supply runs: the shortage was severe when posted
 }
 
 public sealed class Player
@@ -35,6 +41,9 @@ public sealed class Player
     public Dictionary<int, float> Wanted = new();   // systemId -> seconds remaining
     public List<string> PendingMessages = new();
     public int Kills, Deaths;
+    public int Renown;                   // same scale as NPC captains: the player starts unknown
+    public Knowledge Intel = new();      // news heard and prices seen, with dates
+    public List<Deed> Deeds = new();     // what the locals remember
 
     public bool IsDocked => DockedStationId >= 0;
     public bool IsWanted(int systemId) => Wanted.TryGetValue(systemId, out var t) && t > 0;

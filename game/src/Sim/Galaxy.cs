@@ -257,8 +257,11 @@ public sealed class Galaxy
 
     public Gate GateTo(int fromSystem, int toSystem) => Systems[fromSystem].Gates.First(x => x.TargetSystemId == toSystem);
 
-    /// <summary>Shortest route by jumps (breadth-first). Returns the list of systems after <paramref name="from"/>.</summary>
-    public List<int> Route(int from, int to)
+    /// <summary>
+    /// Shortest route by jumps (breadth-first). Returns the list of systems after <paramref name="from"/>, never passing
+    /// through a system in <paramref name="avoid"/>. Empty when there is no such route.
+    /// </summary>
+    public List<int> Route(int from, int to, ISet<int> avoid = null)
     {
         var prev = new Dictionary<int, int> { [from] = -1 };
         var q = new Queue<int>();
@@ -268,7 +271,10 @@ public sealed class Galaxy
             int s = q.Dequeue();
             if (s == to) break;
             foreach (var gt in Systems[s].Gates)
+            {
+                if (avoid != null && avoid.Contains(gt.TargetSystemId) && gt.TargetSystemId != to) continue;
                 if (prev.TryAdd(gt.TargetSystemId, s)) q.Enqueue(gt.TargetSystemId);
+            }
         }
         var path = new List<int>();
         if (!prev.ContainsKey(to)) return path;

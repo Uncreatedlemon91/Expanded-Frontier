@@ -227,7 +227,7 @@ public class FlowTests
         var w = World.Create(9);
         w.SpawnNpcs = false;
         var p = w.AddPlayer("Courier");
-        var job = w.StationJobs[p.DockedStationId].FirstOrDefault(j => j.Kind == JobKind.Delivery);
+        var job = w.JobsAt(p.DockedStationId).FirstOrDefault(j => j.Kind == JobKind.Delivery);
         if (job == null) return;
         w.HandleCommand(p.Id, new Command(CommandType.AcceptJob, null, job.Id));
         Assert.Contains(job, p.Jobs);

@@ -6,7 +6,7 @@ namespace ExpandedFrontier.Sim;
 // Static game data: goods, hulls, modules and station types.
 // Everything here is read-only and identical on every machine.
 
-public enum Faction : byte { Player = 0, Trader = 1, Pirate = 2, Patrol = 3 }
+public enum Faction : byte { Player = 0, Trader = 1, Pirate = 2, Patrol = 3, Hunter = 4 }
 
 public enum Security : byte { Core = 0, Border = 1, Lawless = 2 }
 
@@ -41,7 +41,8 @@ public sealed record ModuleDef(
     // Utility
     float HeatCapacityBonus = 0, float HeatDissipationBonus = 0, int CargoBonus = 0, float HullBonus = 0);
 
-public sealed record Recipe(Dictionary<string, float> Inputs, Dictionary<string, float> Outputs);
+/// <summary>Floor: the share of output a skeleton crew still manages when inputs run out (0 = stops completely).</summary>
+public sealed record Recipe(Dictionary<string, float> Inputs, Dictionary<string, float> Outputs, float Floor = 0);
 
 public sealed record StationTypeDef(
     string Id, string Name, Recipe[] Recipes, string[] Sells, string[] HullsSold, string[] ModulesSold);
@@ -168,7 +169,7 @@ public static class Defs
     public static readonly StationTypeDef[] StationTypes =
     {
         new("mining", "Mining Outpost",
-            new[] { new Recipe(D(("food", 4), ("fuel", 3)), D(("ore", 30), ("ice", 18))),
+            new[] { new Recipe(D(("food", 4), ("fuel", 3)), D(("ore", 30), ("ice", 18)), Floor: 0.3f),
                     new Recipe(D(("machinery", 0.5f)), D()) },
             new[] { "ore", "ice", "food", "fuel", "machinery" },
             new string[0], new[] { "pulse_laser", "autocannon", "cargo_pod", "shield_s", "reactor_s", "engine_s" }),

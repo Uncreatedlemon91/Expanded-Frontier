@@ -7,7 +7,7 @@ using Godot;
 
 namespace ExpandedFrontier.View;
 
-/// <summary>The docked-station screen: market, shipyard, outfitter (slots + power budget) and job board.</summary>
+/// <summary>The docked-station screen: market, shipyard, outfitter (slots + power budget), job board and the bar (news, talk, notables).</summary>
 public partial class DockMenu : Control
 {
     public GameSession Session;
@@ -15,8 +15,10 @@ public partial class DockMenu : Control
 
     Label _title, _summary;
     TabContainer _tabs;
-    VBoxContainer _market, _shipyard, _outfit, _jobs;
+    VBoxContainer _market, _shipyard, _outfit, _jobs, _bar;
     string _lastKey = "";
+    /// <summary>Test helper (--dock-tab=N): the tab to show when the menu opens.</summary>
+    public int InitialTab = -1;
     Button _undock;
 
     public override void _Ready()
@@ -49,7 +51,14 @@ public partial class DockMenu : Control
         _shipyard = Tab("Shipyard");
         _outfit = Tab("Outfitter");
         _jobs = Tab("Jobs");
-        VisibilityChanged += () => { if (Visible) { _lastKey = ""; _undock.CallDeferred(Control.MethodName.GrabFocus); } };
+        _bar = Tab("Bar");
+        VisibilityChanged += () =>
+        {
+            if (!Visible) return;
+            _lastKey = "";
+            if (InitialTab >= 0) _tabs.CurrentTab = InitialTab;
+            _undock.CallDeferred(Control.MethodName.GrabFocus);
+        };
     }
 
     VBoxContainer Tab(string name)
@@ -68,7 +77,8 @@ public partial class DockMenu : Control
         if (v == null || v.DockedStationId < 0) return;
         // Rebuild only when something the player can see has changed, so hover/focus survive.
         string key = $"{v.Credits}|{string.Join(",", v.Cargo)}|{string.Join(",", v.Modules)}|{v.HullId}|{v.Hull:0}|" +
-                     $"{string.Join(",", v.Market.Select(m => m.Stock + ":" + m.Buy))}|{string.Join(",", v.StationJobs.Select(j => j.Id))}|{string.Join(",", v.Jobs.Select(j => j.Id))}";
+                     $"{string.Join(",", v.Market.Select(m => m.Stock + ":" + m.Buy))}|{string.Join(",", v.StationJobs.Select(j => j.Id))}|{string.Join(",", v.Jobs.Select(j => j.Id))}|" +
+                     $"{v.News.Count}:{v.News.FirstOrDefault()?.Text}|{v.Remarks.Count}|{v.BoardLog.FirstOrDefault()}|{v.Renown}|{v.Rank}|{v.PriceIntel.Count}";
         if (key == _lastKey) return;
         _lastKey = key;
         Rebuild(v);
@@ -90,16 +100,17 @@ public partial class DockMenu : Control
         BuildShipyard(v, st);
         BuildOutfitter(v, st);
         BuildJobs(v);
+        BuildBar(v, st);
     }
 
     void BuildMarket(PlayerView v, Station st)
     {
         Clear(_market);
-        var grid = new GridContainer { Columns = 8 };
+        var grid = new GridContainer { Columns = 9 };
         grid.AddThemeConstantOverride("h_separation", 14);
         grid.AddThemeConstantOverride("v_separation", 6);
         _market.AddChild(grid);
-        foreach (var h in new[] { "Good", "Stock", "Buy", "Sell", "In hold", "", "", "" })
+        foreach (var h in new[] { "Good", "Stock", "Buy", "Sell", "In hold", "Best known sale elsewhere", "", "", "" })
             grid.AddChild(UiTheme.Label(h, 14, UiTheme.Dim));
         foreach (var row in v.Market)
         {
@@ -114,6 +125,7 @@ public partial class DockMenu : Control
             float s = row.Sell / (float)Math.Max(1, good.BasePrice);
             grid.AddChild(UiTheme.Label($"{row.Sell} cr", 16, s > 1.25f ? UiTheme.Good : s < 0.85f ? UiTheme.Bad : UiTheme.Text));
             grid.AddChild(UiTheme.Label(have > 0 ? $"{have}" : "-", 16));
+            grid.AddChild(BestKnown(v, row));
             string id = row.Good;
             grid.AddChild(UiTheme.Button("Buy 1", () => Session.SendCommand(new Command(CommandType.Buy, id, 1)), 80));
             grid.AddChild(UiTheme.Button("Buy 10", () => Session.SendCommand(new Command(CommandType.Buy, id, 10)), 80));
@@ -124,8 +136,22 @@ public partial class DockMenu : Control
         var unsellable = v.Cargo.Keys.Where(k => v.Market.All(m => m.Good != k) && k != "parcel").ToList();
         if (unsellable.Count > 0)
             _market.AddChild(UiTheme.Label($"No buyer here for: {string.Join(", ", unsellable.Select(k => Defs.GoodById[k].Name))}", 14, UiTheme.Dim));
-        _market.AddChild(UiTheme.Label("Prices follow stock: green = good deal. Stations produce and consume goods every in-game day, " +
-                                       "and NPC freighters move goods between them.", 13, UiTheme.Dim));
+        _market.AddChild(Wrapped("Prices follow stock: green = good deal. Stations produce and consume goods every in-game day, " +
+                                       "and only real freighters move goods between them. Prices elsewhere are what you have heard: " +
+                                       "reports travel with ships and by word of mouth, so the further away, the older they are.", 13, UiTheme.Dim));
+    }
+
+    /// <summary>The best price you have heard of for this good at another station, with how old that report is.</summary>
+    Control BestKnown(PlayerView v, MarketRow row)
+    {
+        var g = Session.Galaxy;
+        var best = v.PriceIntel.Where(r => r.Sell.ContainsKey(row.Good)).OrderByDescending(r => r.Sell[row.Good]).FirstOrDefault();
+        if (best == null) return UiTheme.Label("no reports", 14, UiTheme.Dim);
+        int price = best.Sell[row.Good];
+        var label = UiTheme.Label($"{price} cr at {g.StationById(best.StationId).Name} ({World.Age(best.AgeDays)})", 14,
+            price > row.Buy ? UiTheme.Good : UiTheme.Dim);
+        label.CustomMinimumSize = new Vector2(300, 0);
+        return label;
     }
 
     void BuildShipyard(PlayerView v, Station st)
@@ -216,20 +242,31 @@ public partial class DockMenu : Control
         }.Where(x => x != null)),
     };
 
+    static string Tag(JobKind k) => k switch
+    {
+        JobKind.Bounty => "[Bounty]",
+        JobKind.Supply => "[Supply]",
+        JobKind.Wanted => "[Wanted]",
+        _ => "[Courier]",
+    };
+
     void BuildJobs(PlayerView v)
     {
         Clear(_jobs);
         var g = Session.Galaxy;
-        _jobs.AddChild(UiTheme.Label("Available here", 18, Colors.White));
-        if (v.StationJobs.Count == 0) _jobs.AddChild(UiTheme.Label("No work posted today.", 15, UiTheme.Dim));
+        _jobs.AddChild(UiTheme.Label("Posted here", 18, Colors.White));
+        _jobs.AddChild(UiTheme.Label("Work comes from what the sector needs. Other captains read this board too: what you leave, someone else may take.", 13, UiTheme.Dim));
+        if (v.StationJobs.Count == 0) _jobs.AddChild(UiTheme.Label("Nothing posted right now.", 15, UiTheme.Dim));
         foreach (var j in v.StationJobs)
         {
             var row = new HBoxContainer();
             row.AddThemeConstantOverride("separation", 12);
-            var where = j.Kind == JobKind.Bounty ? g.Systems[j.TargetSystemId] : g.Systems[g.StationById(j.TargetStationId).SystemId];
-            var l = UiTheme.Label($"{(j.Kind == JobKind.Bounty ? "[Bounty]" : "[Delivery]")} {j.Title}  ·  {j.Reward:N0} cr  ·  {j.DaysLeft:0.0} days  ·  {where.Security} space", 16);
-            l.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            row.AddChild(l);
+            var info = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            var where = j.Kind is JobKind.Bounty or JobKind.Wanted ? g.Systems[j.TargetSystemId] : g.Systems[g.StationById(j.TargetStationId).SystemId];
+            info.AddChild(UiTheme.Label($"{Tag(j.Kind)} {j.Title}", 16, j.Kind == JobKind.Wanted ? UiTheme.Warn : UiTheme.Text));
+            string extra = j.Kind == JobKind.Supply ? $"  ·  you carry {v.Cargo.GetValueOrDefault(j.Good)}/{j.Amount}" : "";
+            info.AddChild(UiTheme.Label($"{j.Poster}  ·  {j.Reward:N0} cr  ·  {j.DaysLeft:0.0} days  ·  {where.Security} space{extra}", 13, UiTheme.Dim));
+            row.AddChild(info);
             int id = j.Id;
             row.AddChild(UiTheme.Button("Accept", () => Session.SendCommand(new Command(CommandType.AcceptJob, null, id)), 100));
             _jobs.AddChild(row);
@@ -239,12 +276,67 @@ public partial class DockMenu : Control
         foreach (var j in v.Jobs)
         {
             var row = new HBoxContainer();
-            var l = UiTheme.Label($"{j.Title}{(j.Kind == JobKind.Bounty ? $"  [{j.Progress}/{j.Amount}]" : "")}  ·  {j.Reward:N0} cr  ·  {j.DaysLeft:0.0} days left", 16);
+            string progress = j.Kind switch
+            {
+                JobKind.Bounty => $"  [{j.Progress}/{j.Amount}]",
+                JobKind.Supply => $"  [carrying {v.Cargo.GetValueOrDefault(j.Good)}/{j.Amount}]",
+                _ => "",
+            };
+            var l = UiTheme.Label($"{Tag(j.Kind)} {j.Title}{progress}  ·  {j.Reward:N0} cr  ·  {j.DaysLeft:0.0} days left", 16);
             l.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            l.AutowrapMode = TextServer.AutowrapMode.WordSmart;
             row.AddChild(l);
             int id = j.Id;
             row.AddChild(UiTheme.Button("Abandon", () => Session.SendCommand(new Command(CommandType.AbandonJob, null, id)), 100));
             _jobs.AddChild(row);
         }
+        if (v.BoardLog.Count > 0)
+        {
+            _jobs.AddChild(new HSeparator());
+            _jobs.AddChild(UiTheme.Label("Recently on this board", 18, Colors.White));
+            foreach (var line in v.BoardLog) _jobs.AddChild(Wrapped(line, 14, UiTheme.Dim));
+        }
     }
+
+    static Label Wrapped(string text, int size, Color color)
+    {
+        var l = UiTheme.Label(text, size, color);
+        l.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        l.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        return l;
+    }
+
+    /// <summary>The bar: what people here are saying, about the sector and about you, and who matters out here.</summary>
+    void BuildBar(PlayerView v, Station st)
+    {
+        Clear(_bar);
+        var g = Session.Galaxy;
+
+        if (v.Remarks.Count > 0)
+        {
+            _bar.AddChild(UiTheme.Label("They remember you here", 18, Colors.White));
+            foreach (var r in v.Remarks) _bar.AddChild(Wrapped(r, 15, UiTheme.Warn));
+            _bar.AddChild(new HSeparator());
+        }
+
+        _bar.AddChild(UiTheme.Label("What you've heard", 18, Colors.White));
+        _bar.AddChild(UiTheme.Label("News reaches a station on the ships that dock there, and by word of mouth about a day and a half per jump. " +
+                                    "The age is how long ago it happened.", 13, UiTheme.Dim));
+        if (v.News.Count == 0) _bar.AddChild(UiTheme.Label("Nothing yet.", 15, UiTheme.Dim));
+        foreach (var n in v.News)
+        {
+            var color = n.Importance >= 3 ? UiTheme.Warn : n.Importance == 2 ? Colors.White : n.Importance == 1 ? UiTheme.Text : UiTheme.Dim;
+            _bar.AddChild(Wrapped($"{World.Age(n.AgeDays),-11} {g.Systems[n.SystemId].Name,-12} {n.Text}", 14, color));
+        }
+
+        _bar.AddChild(new HSeparator());
+        _bar.AddChild(UiTheme.Label("Notable captains", 18, Colors.White));
+        foreach (var n in v.Notables)
+            _bar.AddChild(UiTheme.Label($"{n.Renown,4}  {n.Name}  —  {n.Role}  ·  {n.Record}", 15, n.IsYou ? UiTheme.Friendly : UiTheme.Text));
+        bool inTop = v.Notables.Any(n => n.IsYou);
+        _bar.AddChild(UiTheme.Label(inTop ? $"You are #{v.Rank} of {v.RankOutOf} named captains."
+                                          : $"You: renown {v.Renown}, #{v.Rank} of {v.RankOutOf} named captains. Out here, few have heard of you yet.",
+            15, inTop ? UiTheme.Good : UiTheme.Dim));
+    }
+
 }

@@ -474,7 +474,7 @@ void fragment() {
                     PlayFireSound(p);
                     // Shots are first seen a tick after firing: put the flash back at the muzzle.
                     pv.Origin = Assets.To3(p.Pos - p.Vel * (1f / 30f), 0.6f);
-                    Effects.MuzzleFlash(_fx, pv.Origin, v.Normalized(), Assets.WeaponColor(p.Kind), module);
+                    Effects.MuzzleFlash(_fx, pv.Origin, v.Normalized(), Effects.ProjectileLook(module).Color, module);
                 }
             }
             pv.Node.Position = pos;

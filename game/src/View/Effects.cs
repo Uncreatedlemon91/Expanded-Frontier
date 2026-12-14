@@ -80,8 +80,11 @@ public static class Effects
             DampingMin = speedMin * damping, DampingMax = speedMax * damping,
             ScaleAmountMin = size * 0.6f, ScaleAmountMax = size * 1.4f,
             ColorRamp = ramp, Mesh = mesh, LocalCoords = false,
-            ScaleAmountCurve = scale ?? Curve(1, 0.15f),
+            ScaleAmountCurve = scale ?? Curve(1, 0.15f), Emitting = false,
         };
+        // Place the emitter before it enters the tree and starts emitting: otherwise a one-shot burst can record its
+        // particles at the world origin.
+        p.Position = parent is Node3D n3 && n3.IsInsideTree() ? n3.ToLocal(pos) : pos;
         parent.AddChild(p);
         p.GlobalPosition = pos;
         p.Emitting = true;
@@ -176,8 +179,9 @@ void fragment() {
     float fl = 1.0 + (0.1 + 0.4 * heat) * sin(time * 70.0) * sin(time * 29.0 + 2.0);
     float bands = 1.0 + shimmer * 0.25 * sin(uu * 90.0 - time * 80.0);
     vec3 hue = mix(color, vec3(1.0, 0.22, 0.06), heat * 0.8);
-    vec3 c = mix(hue, vec3(1.0), 0.85 - 0.55 * heat) * core_i * 1.5 + hue * halo_i * (1.0 + heat * 0.5);
-    c += vec3(1.0) * pow(uu, 12.0) * core_i * 0.8;
+    // A coloured core only slightly lighter than the halo, kept below where the ACES tonemapper bleaches it to white.
+    vec3 c = mix(hue, vec3(1.0), 0.3 - 0.2 * heat) * core_i * 1.2 + hue * halo_i * (1.1 + heat * 0.4);
+    c += mix(hue, vec3(1.0), 0.35) * pow(uu, 12.0) * core_i * 0.5;
     ALBEDO = c * energy * body * fl * bands * fade;
 }" };
 
@@ -295,16 +299,16 @@ void fragment() {
     public static Look ProjectileLook(string moduleId) => moduleId switch
     {
         // Quick paired darts.
-        "pulse_laser" => new(new Color(0.25f, 0.8f, 1f), 4.5f, 0.75f, 4.5f, Core: 0.3f, Halo: 0.75f, Darts: 2, Taper: 1.3f, Impact: 1f),
+        "pulse_laser" => new(new Color(0.15f, 0.7f, 1f), 4.5f, 0.8f, 2.2f, Core: 0.3f, Halo: 1f, Darts: 2, Taper: 1.3f, Impact: 1f),
         // A thick bolt with a pulsing corona and a heavy impact.
-        "heavy_laser" => new(new Color(0.45f, 0.5f, 1f), 9f, 1.7f, 5f, Core: 0.32f, Halo: 0.95f, Corona: 2.4f, Impact: 2f),
+        "heavy_laser" => new(new Color(0.4f, 0.35f, 1f), 9f, 1.8f, 2.4f, Core: 0.32f, Halo: 1.1f, Corona: 2.4f, Impact: 2f),
         // A thin, long, shimmering lance.
-        "beam_turret" => new(new Color(0.55f, 0.95f, 1f), 18f, 0.6f, 4.5f, Core: 0.22f, Halo: 0.7f, Shimmer: 1f, Taper: 0.7f, Impact: 0.8f),
-        "autocannon" => new(new Color(1f, 0.68f, 0.28f), 7f, 0.38f, 3.2f, Core: 0.5f, Halo: 0.35f),
-        "point_turret" => new(new Color(1f, 0.78f, 0.38f), 5f, 0.32f, 3.2f, Core: 0.5f, Halo: 0.35f),
+        "beam_turret" => new(new Color(0.2f, 1f, 0.9f), 18f, 0.65f, 2.2f, Core: 0.22f, Halo: 0.95f, Shimmer: 1f, Taper: 0.7f, Impact: 0.8f),
+        "autocannon" => new(new Color(1f, 0.6f, 0.2f), 7f, 0.4f, 2.2f, Core: 0.5f, Halo: 0.35f),
+        "point_turret" => new(new Color(1f, 0.72f, 0.3f), 5f, 0.34f, 2.2f, Core: 0.5f, Halo: 0.35f),
         // Railgun: a bright, hard core; it also leaves an ion trail.
-        "railgun" => new(new Color(0.75f, 1f, 0.9f), 16f, 0.8f, 6f, Core: 0.22f, Halo: 0.8f, Corona: 1.1f, Impact: 1.4f),
-        "missile_rack" => new(new Color(1f, 0.55f, 0.2f), 1.2f, 0.8f, 3f, Core: 0.4f, Halo: 0.6f),
+        "railgun" => new(new Color(0.45f, 1f, 0.65f), 16f, 0.85f, 2.8f, Core: 0.22f, Halo: 1f, Corona: 1.1f, Impact: 1.4f),
+        "missile_rack" => new(new Color(1f, 0.5f, 0.15f), 1.2f, 0.8f, 2.2f, Core: 0.4f, Halo: 0.6f),
         _ => new(Colors.White, 4f, 0.4f),
     };
 
@@ -365,7 +369,7 @@ void fragment() {
         if (look.Corona > 0)
         {
             var hue = look.Color.Lerp(new Color(1f, 0.3f, 0.1f), heat * 0.6f);
-            var corona = Flare(hue, 1.1f, sd);
+            var corona = Flare(hue, 0.8f, sd);
             corona.Name = "Corona";
             corona.Scale = Vector3.One * look.Corona;
             corona.SetInstanceShaderParameter("pulse", 1f + heat * 2f);
@@ -451,9 +455,9 @@ void fragment() {
         var look = ProjectileLook(moduleId);
         float k = Mathf.Clamp(look.Width / 0.75f, 0.6f, 2.2f);
         var p = Burst(parent, pos, (int)(5 + 3 * k), 0.14f, 6, 18 * k, 0.5f * k,
-            Ramp((0, new Color(1, 1, 1, 1)), (0.4f, new Color(c, 0.85f)), (1, new Color(c, 0))), new QuadMesh { Size = Vector2.One, Material = Glow }, 25f);
+            Ramp((0, new Color(c.Lerp(Colors.White, 0.3f), 1)), (0.4f, new Color(c, 0.85f)), (1, new Color(c, 0))), new QuadMesh { Size = Vector2.One, Material = Glow }, 25f);
         p.Direction = dir;
-        Glint(parent, pos, new Color(c.Lerp(Colors.White, 0.45f), 0.95f), 0.5f * k, 1.3f * k, 0.1f);
+        Glint(parent, pos, new Color(c.Lerp(Colors.White, 0.15f), 0.9f), 0.5f * k, 1.3f * k, 0.1f);
         if (moduleId is "heavy_laser" or "railgun") Flash(parent, pos, c, 3f, 14f, 0.12f);
     }
 
@@ -463,9 +467,10 @@ void fragment() {
         var look = ProjectileLook(moduleId);
         var c = look.Color;
         float k = look.Impact;
-        Glint(parent, pos, new Color(c.Lerp(Colors.White, 0.5f), 1f), 0.5f * k, 2.2f * k, 0.16f + 0.06f * k);
+        Glint(parent, pos, new Color(c.Lerp(Colors.White, 0.15f), 1f), 0.5f * k, 2.2f * k, 0.16f + 0.06f * k);
         var sp = Sparks(parent, pos, (int)(6 * k), 8, 22 * k, 0.35f, c);
         sp.ScaleAmountMin = 0.5f; sp.ScaleAmountMax = 0.9f;
+        sp.ColorRamp = Ramp((0, new Color(c.Lerp(Colors.White, 0.3f), 1)), (0.4f, new Color(c, 0.9f)), (1, new Color(c, 0)));
         if (k >= 1.4f)
         {
             Shockwave(parent, pos, 1.8f * k, c, 0.3f);

@@ -115,6 +115,25 @@ public static class Effects
         tw.Chain().TweenCallback(Callable.From(mi.QueueFree));
     }
 
+    /// <summary>A soft camera-facing glow that swells and fades: muzzle flashes, impact flashes, explosion cores.</summary>
+    static void Glint(Node parent, Vector3 pos, Color c, float from, float to, float time)
+    {
+        var mat = new StandardMaterial3D
+        {
+            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+            BlendMode = BaseMaterial3D.BlendModeEnum.Add, AlbedoColor = c, AlbedoTexture = SoftDot,
+            BillboardMode = BaseMaterial3D.BillboardModeEnum.Enabled, BillboardKeepScale = true, NoDepthTest = false,
+        };
+        var mi = new MeshInstance3D { Mesh = new QuadMesh { Size = Vector2.One * 2 }, MaterialOverride = mat, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+        parent.AddChild(mi);
+        mi.GlobalPosition = pos + Vector3.Up * 0.5f;
+        mi.Scale = Vector3.One * from;
+        var tw = mi.CreateTween().SetParallel();
+        tw.TweenProperty(mi, "scale", Vector3.One * to, time).SetEase(Tween.EaseType.Out).SetTrans(Tween.TransitionType.Cubic);
+        tw.TweenProperty(mat, "albedo_color", new Color(c, 0), time).SetEase(Tween.EaseType.In);
+        tw.Chain().TweenCallback(Callable.From(mi.QueueFree));
+    }
+
     static void FreeLater(Node n, float seconds)
     {
         var t = n.GetTree().CreateTimer(seconds);
@@ -150,10 +169,10 @@ instance uniform float power = 1.0;
 varying float t;
 void vertex() { t = 0.5 - VERTEX.y; }
 void fragment() {
-    float a = pow(1.0 - clamp(t, 0.0, 1.0), 2.2) * power;
-    float rim = pow(clamp(dot(NORMAL, VIEW), 0.0, 1.0), 1.5);
-    vec3 c = mix(color, vec3(1.0), pow(1.0 - t, 8.0) * 0.7);
-    ALBEDO = c * a * (0.4 + 1.4 * rim) * 2.2;
+    float a = pow(1.0 - clamp(t, 0.0, 1.0), 1.8) * power;
+    float core = pow(abs(dot(NORMAL, VIEW)), 2.0);
+    vec3 c = mix(color, vec3(1.0), pow(1.0 - t, 10.0) * 0.5);
+    ALBEDO = c * a * (0.15 + 0.55 * core);
 }" };
 
     /// <summary>Shield bubble: fresnel rim plus a bright patch facing the hit, fading out.</summary>
@@ -232,8 +251,8 @@ void fragment() {
             {
                 Name = "Smoke", Amount = 40, Lifetime = 1.6f, LocalCoords = false, Emitting = true,
                 Direction = Vector3.Left, Spread = 8, Gravity = Vector3.Zero, InitialVelocityMin = 0.5f, InitialVelocityMax = 1.5f,
-                ScaleAmountMin = 0.7f, ScaleAmountMax = 1.0f, ScaleAmountCurve = Curve(0.5f, 2.2f),
-                ColorRamp = Ramp((0, new Color(1f, 0.75f, 0.4f, 0.7f)), (0.08f, new Color(0.55f, 0.55f, 0.55f, 0.45f)), (1, new Color(0.3f, 0.3f, 0.32f, 0))),
+                ScaleAmountMin = 0.6f, ScaleAmountMax = 0.9f, ScaleAmountCurve = Curve(0.4f, 2.0f),
+                ColorRamp = Ramp((0, new Color(1f, 0.6f, 0.25f, 0.5f)), (0.06f, new Color(0.42f, 0.42f, 0.44f, 0.28f)), (1, new Color(0.25f, 0.25f, 0.27f, 0))),
                 Mesh = new QuadMesh { Size = Vector2.One, Material = Smoke },
                 Position = new Vector3(-0.8f, 0, 0),
             };
@@ -287,7 +306,7 @@ void fragment() {
         var p = Burst(parent, pos, 5, 0.12f, 6, 16, 0.5f,
             Ramp((0, new Color(1, 1, 1, 1)), (0.4f, new Color(c, 0.8f)), (1, new Color(c, 0))), new QuadMesh { Size = Vector2.One, Material = Glow }, 25f);
         p.Direction = dir;
-        Sphere(parent, pos, new Color(c.Lerp(Colors.White, 0.5f), 0.9f), 0.25f, 0.7f, 0.08f);
+        Glint(parent, pos, new Color(c.Lerp(Colors.White, 0.4f), 0.8f), 0.4f, 0.9f, 0.09f);
     }
 
     // ------------------------------------------------------------------ Impacts and explosions
@@ -315,7 +334,7 @@ void fragment() {
     {
         float g = 0.35f * (1 - darkness) + 0.12f;
         Burst(parent, pos, n, life, speed * 0.3f, speed, size,
-            Ramp((0, new Color(0.9f, 0.55f, 0.25f, 0.0f)), (0.08f, new Color(g * 1.2f, g, g * 0.9f, 0.55f)), (1, new Color(g * 0.6f, g * 0.6f, g * 0.6f, 0))),
+            Ramp((0, new Color(g, g, g, 0.0f)), (0.12f, new Color(g, g * 0.97f, g * 0.94f, 0.4f)), (1, new Color(g * 0.6f, g * 0.6f, g * 0.6f, 0))),
             new QuadMesh { Size = Vector2.One, Material = Smoke }, 180f, Curve(0.5f, 1.8f), 0.8f);
     }
 
@@ -337,7 +356,7 @@ void fragment() {
     public static void Explosion(Node parent, Vector3 pos, float size)
     {
         float s = Mathf.Max(1.5f, size);
-        Sphere(parent, pos, new Color(1, 0.95f, 0.85f, 1f), s * 0.3f, s * 1.6f, 0.18f);                          // white-hot core
+        Glint(parent, pos, new Color(1, 0.92f, 0.8f, 1f), s * 0.6f, s * 2.4f, 0.25f);                            // white-hot core
         Burst(parent, pos, (int)(22 * s), 0.9f, 3 * s, 10 * s, 1.5f * s,                                          // fireball
             Ramp((0, new Color(1, 0.95f, 0.75f, 1)), (0.2f, new Color(1, 0.55f, 0.12f, 0.9f)), (0.6f, new Color(0.6f, 0.15f, 0.02f, 0.5f)), (1, new Color(0.2f, 0.03f, 0, 0))),
             new QuadMesh { Size = Vector2.One, Material = Glow }, 180f, Curve(0.6f, 1.2f));
@@ -353,7 +372,7 @@ void fragment() {
         Sparks(parent, pos, 10, 6, 18, 0.4f, new Color(1f, 0.65f, 0.25f));
         Debris(parent, pos, 2, 2, 6, 1.2f, 0.35f);
         SmokePuff(parent, pos, 3, 1.0f, 1.5f, 0.8f, 0.7f);
-        Sphere(parent, pos, new Color(1f, 0.8f, 0.5f, 0.9f), 0.2f, 0.9f, 0.1f);
+        Glint(parent, pos, new Color(1f, 0.75f, 0.45f, 0.7f), 0.3f, 1.0f, 0.12f);
     }
 
     /// <summary>Shield hit: a ripple on the bubble around the struck ship, plus a small blue splash.</summary>
@@ -411,7 +430,7 @@ void fragment() {
         float len = r * (1.5f + 7f * thrust);
         plume.Scale = new Vector3(r * 0.95f, len, r * 0.95f);
         plume.Position = nozzle + new Vector3(-len / 2, 0, 0);
-        plume.SetInstanceShaderParameter("power", 0.25f + 0.75f * Mathf.Clamp(thrust, 0f, 1.5f));
+        plume.SetInstanceShaderParameter("power", 0.1f + 0.9f * Mathf.Clamp(thrust, 0f, 1.5f));
     }
 
     /// <summary>Faint exhaust wake left in space behind a ship.</summary>

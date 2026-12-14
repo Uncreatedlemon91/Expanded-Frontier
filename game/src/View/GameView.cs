@@ -222,7 +222,8 @@ void fragment() {
         switch (e.Kind)
         {
             case SimEventKind.Explosion:
-                Effects.Explosion(_fx, pos, e.Size);
+                // The reactor flash takes the colour of the dying ship's engines.
+                Effects.Explosion(_fx, pos, e.Size, _ships.TryGetValue(e.ShipId, out var dying) ? Effects.EngineColor(dying.Engine) : null);
                 audio?.Play3D(e.Size > 3 ? "explosion_large" : (e.ShipId % 2 == 0 ? "explosion_medium" : "explosion_small"), pos, 2, 1, 0.02f);
                 break;
             case SimEventKind.HitShield:

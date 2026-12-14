@@ -522,18 +522,33 @@ void fragment() {
         tw.TweenCallback(Callable.From(mi.QueueFree));
     }
 
-    public static void Explosion(Node parent, Vector3 pos, float size)
+    /// <summary>
+    /// A ship dying: an amber core, a saturated fireball that cools from gold through orange and crimson to a violet
+    /// ember, a plasma burst and ring in the colour of the ship's engines (its reactor letting go), gold sparks, drifting
+    /// embers, debris and lingering smoke. Colours stay below where the ACES tonemapper bleaches them to white.
+    /// </summary>
+    public static void Explosion(Node parent, Vector3 pos, float size, Color? plasma = null)
     {
         float s = Mathf.Max(1.5f, size);
-        Glint(parent, pos, new Color(1, 0.92f, 0.8f, 1f), s * 0.6f, s * 2.4f, 0.25f);                            // white-hot core
-        Burst(parent, pos, (int)(22 * s), 0.9f, 3 * s, 10 * s, 1.5f * s,                                          // fireball
-            Ramp((0, new Color(1, 0.95f, 0.75f, 1)), (0.2f, new Color(1, 0.55f, 0.12f, 0.9f)), (0.6f, new Color(0.6f, 0.15f, 0.02f, 0.5f)), (1, new Color(0.2f, 0.03f, 0, 0))),
-            new QuadMesh { Size = Vector2.One, Material = Glow }, 180f, Curve(0.6f, 1.2f));
-        Sparks(parent, pos, (int)(14 * s), 12 * s, 30 * s, 0.9f, new Color(1f, 0.6f, 0.2f));
+        var pc = plasma ?? new Color(1f, 0.45f, 0.1f);
+        Glint(parent, pos, new Color(1f, 0.72f, 0.3f, 1f), s * 0.6f, s * 2.6f, 0.3f);                            // amber core
+        Burst(parent, pos, (int)(22 * s), 1.0f, 3 * s, 10 * s, 1.5f * s,                                          // fireball
+            Ramp((0, new Color(1f, 0.82f, 0.35f, 1)), (0.15f, new Color(1f, 0.48f, 0.06f, 0.95f)), (0.45f, new Color(0.9f, 0.16f, 0.04f, 0.7f)),
+                 (0.75f, new Color(0.5f, 0.05f, 0.18f, 0.4f)), (1, new Color(0.18f, 0.02f, 0.14f, 0))),
+            new QuadMesh { Size = Vector2.One, Material = Glow }, 180f, Curve(0.6f, 1.25f));
+        Burst(parent, pos, (int)(14 * s), 1.3f, 6 * s, 16 * s, 0.9f * s,                                         // plasma burst
+            Ramp((0, new Color(pc.Lerp(Colors.White, 0.25f), 1)), (0.25f, new Color(pc, 0.9f)), (0.7f, new Color(pc * 0.8f, 0.5f)), (1, new Color(pc * 0.4f, 0))),
+            new QuadMesh { Size = Vector2.One, Material = Glow }, 180f, Curve(1f, 0.45f), 0.7f);
+        var sp = Sparks(parent, pos, (int)(14 * s), 12 * s, 30 * s, 0.9f, new Color(1f, 0.5f, 0.1f));
+        sp.ColorRamp = Ramp((0, new Color(1f, 0.85f, 0.4f, 1)), (0.35f, new Color(1f, 0.45f, 0.08f, 1)), (1, new Color(0.8f, 0.1f, 0.05f, 0)));
+        Burst(parent, pos, (int)(10 * s), 2.4f, 2 * s, 7 * s, 0.35f,                                             // drifting embers
+            Ramp((0, new Color(1f, 0.7f, 0.2f, 1)), (0.5f, new Color(1f, 0.3f, 0.05f, 0.8f)), (1, new Color(0.6f, 0.05f, 0.1f, 0))),
+            new QuadMesh { Size = Vector2.One, Material = Glow }, 180f, Curve(1f, 0.4f), 0.3f);
         Debris(parent, pos, (int)(4 * s), 3 * s, 10 * s, 3.0f, 0.5f + s * 0.15f);
         SmokePuff(parent, pos, (int)(10 * s), 3.2f, 3 * s, 1.6f * s, 0.6f);                                     // lingering smoke
-        Shockwave(parent, pos, s * 9f, new Color(1f, 0.7f, 0.45f), 0.55f);
-        Flash(parent, pos, new Color(1, 0.6f, 0.25f), 10, 45 * s, 0.7f);
+        Shockwave(parent, pos, s * 7f, new Color(0.6f, 0.25f, 0.06f), 0.5f);
+        Shockwave(parent, pos, s * 5f, pc * 1.2f, 0.45f);
+        Flash(parent, pos, new Color(1f, 0.5f, 0.15f), 10, 45 * s, 0.7f);
     }
 
     public static void HullHit(Node parent, Vector3 pos)
@@ -732,6 +747,9 @@ void fragment() {
         rig.Light.LightColor = look.Outer.Lerp(hot, heat * 0.7f);
         rig.Light.LightEnergy = (0.25f + 1.2f * th + 2.2f * boost) * (1f - 0.4f * heat * Mathf.Abs(Mathf.Sin((float)time * 29f)));
     }
+
+    /// <summary>The colour a ship's engines burn, or null before its first update.</summary>
+    public static Color? EngineColor(EngineRig rig) => rig?.Look?.Outer;
 
     static void SetPlumeParams(MeshInstance3D mi, Color c, float power, float heat, float boost, float flicker)
     {

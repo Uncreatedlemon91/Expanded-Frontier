@@ -275,8 +275,10 @@ public partial class Hud : Control
 
         // Name and range above; shield and hull cells below.
         float dist = Game.LocalShip is { } me ? System.Numerics.Vector2.Distance(me.Pos, s.Pos) : 0;
-        Text(c + new Vector2(-b, -b - 5), s.Name.ToUpper(), 11, new Color(col, 0.95f));
-        Text(c + new Vector2(b, -b - 5), $"{dist,4:0}", 11, new Color(col, 0.6f), HorizontalAlignment.Right);
+        string name = s.Name.ToUpper();
+        Text(c + new Vector2(-b, -b - 5), name, 11, new Color(col, 0.95f));
+        float nameW = UiTheme.Mono.GetStringSize(name, HorizontalAlignment.Left, -1, 11).X;
+        Text(c + new Vector2(-b + nameW + 7, -b - 5), $"{dist:0}", 11, new Color(col, 0.55f));
         float w = b * 2;
         int cells = Mathf.Clamp((int)(w / 6), 5, 14);
         SegmentBar(new Rect2(c.X - b, c.Y + b + 4, w, 3), s.ShieldFrac, ShieldCol, cells);

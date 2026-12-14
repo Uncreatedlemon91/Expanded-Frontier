@@ -169,9 +169,10 @@ instance uniform float power = 1.0;
 varying float t;
 void vertex() { t = 0.5 - VERTEX.y; }
 void fragment() {
-    float a = pow(1.0 - clamp(t, 0.0, 1.0), 1.8) * power;
+    float k = 1.0 - clamp(t, 0.0, 1.0);   // pow() of a negative is NaN, which bloom smears into white discs
+    float a = pow(k, 1.8) * power;
     float core = pow(abs(dot(NORMAL, VIEW)), 2.0);
-    vec3 c = mix(color, vec3(1.0), pow(1.0 - t, 10.0) * 0.5);
+    vec3 c = mix(color, vec3(1.0), pow(k, 10.0) * 0.5);
     ALBEDO = c * a * (0.15 + 0.55 * core);
 }" };
 

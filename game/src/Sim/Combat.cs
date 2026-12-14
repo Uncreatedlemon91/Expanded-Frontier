@@ -15,6 +15,7 @@ public sealed class Projectile
     public int OwnerShipId;
     public int TargetShipId = -1;   // homing missiles
     public float Speed;
+    public float HeatFrac;          // the firing ship's heat (0..1) when fired, for visuals
 }
 
 public enum SimEventKind : byte { Explosion = 0, HitShield = 1, HitHull = 2, JumpOut = 3, JumpIn = 4, Dock = 5, Undock = 6 }
@@ -25,6 +26,7 @@ public struct SimEvent
     public Vector2 Pos;
     public float Size;
     public int ShipId;
+    public byte Weapon;             // index into Defs.Modules + 1 of the shot that caused a hit; 0 = none
 }
 
 /// <summary>The live contents of one star system: ships in space, projectiles and events since the last snapshot.</summary>
@@ -96,6 +98,7 @@ public static class Combat
         s.Pos += s.Vel * dt;
         s.Thrust = aFwd > 0 ? Math.Clamp(aFwd / accel, 0, 1.5f) : 0;
         s.SideThrust = aSide / latMax;
+        s.RevThrust = aFwd < 0 ? Math.Clamp(-aFwd / revMax, 0, 1) : 0;
 
         // Soft system boundary.
         float d = s.Pos.Length();
@@ -163,6 +166,7 @@ public static class Combat
             WeaponKind = (byte)Array.IndexOf(Defs.Modules, m),
             OwnerShipId = s.Id,
             TargetShipId = target,
+            HeatFrac = s.Stats.HeatCapacity > 0 ? Math.Clamp(s.Heat / s.Stats.HeatCapacity, 0, 1) : 0,
         });
         s.Cooldowns[slot] = m.FireInterval;
         s.Heat += m.HeatPerShot;
@@ -196,7 +200,7 @@ public static class Combat
                     float r = s.Fitting.Hull.Radius + 0.4f;
                     if (SegmentCircle(from, p.Pos, s.Pos, r))
                     {
-                        if (s.WarpInTimer <= 0) w.ApplyDamage(s, p.Damage, p.Type, p.OwnerShipId, p.Pos);
+                        if (s.WarpInTimer <= 0) w.ApplyDamage(s, p.Damage, p.Type, p.OwnerShipId, p.Pos, (byte)(p.WeaponKind + 1));
                         remove = true;
                         break;
                     }

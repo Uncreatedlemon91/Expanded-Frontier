@@ -14,7 +14,7 @@ namespace ExpandedFrontier.Net;
 public partial class GameSession : Node
 {
     public const int DefaultPort = 24680;
-    public const int ProtocolVersion = 2;
+    public const int ProtocolVersion = 3;
     public const int MaxPlayers = 8;
     const float ViewInterval = 0.2f;
     const float AutosaveInterval = 120f;

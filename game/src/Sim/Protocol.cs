@@ -16,7 +16,9 @@ public struct ShipSnap
     public Faction Faction;
     public Vector2 Pos, Vel;
     public float Heading;
-    public float ShieldFrac, HullFrac, Thrust, SideThrust;
+    public float ShieldFrac, HullFrac, Thrust, SideThrust, RevThrust;
+    public float HeatFrac;         // 0..1 of heat capacity, for engine and weapon visuals
+    public byte Engine;            // index into Defs.Modules + 1 of the fitted engine; 0 = none
     public bool Boosting, WarpIn, Overheated;
     public string Name;
 }
@@ -26,6 +28,7 @@ public struct ProjectileSnap
     public int Id;
     public byte Kind;
     public Vector2 Pos, Vel;
+    public float HeatFrac;         // the firing ship's heat when fired, for visuals
 }
 
 public sealed class SystemSnapshot
@@ -47,14 +50,26 @@ public sealed class SystemSnapshot
                 Id = s.Id, PlayerId = s.PlayerId, Hull = (byte)Array.IndexOf(Defs.Hulls, s.Fitting.Hull), Faction = s.Faction,
                 Pos = s.Pos, Vel = s.Vel, Heading = s.Heading,
                 ShieldFrac = s.Stats.ShieldMax > 0 ? s.Shield / s.Stats.ShieldMax : 0, HullFrac = s.HullHp / s.Stats.HullMax,
-                Thrust = s.Thrust, SideThrust = s.SideThrust, Boosting = s.Boosting, WarpIn = s.WarpInTimer > 0, Overheated = s.Overheated, Name = s.Name,
+                Thrust = s.Thrust, SideThrust = s.SideThrust, RevThrust = s.RevThrust,
+                HeatFrac = s.Stats.HeatCapacity > 0 ? s.Heat / s.Stats.HeatCapacity : 0, Engine = EngineOf(s),
+                Boosting = s.Boosting, WarpIn = s.WarpInTimer > 0, Overheated = s.Overheated, Name = s.Name,
             });
         }
         foreach (var p in sys.Projectiles)
-            snap.Projectiles.Add(new ProjectileSnap { Id = p.Id, Kind = p.WeaponKind, Pos = p.Pos, Vel = p.Vel });
+            snap.Projectiles.Add(new ProjectileSnap { Id = p.Id, Kind = p.WeaponKind, Pos = p.Pos, Vel = p.Vel, HeatFrac = p.HeatFrac });
         snap.Events.AddRange(sys.Events);
         return snap;
     }
+
+    /// <summary>The first fitted engine module, as index into Defs.Modules + 1 (0 = none).</summary>
+    static byte EngineOf(Ship s)
+    {
+        foreach (var m in s.Fitting.Installed)
+            if (m.Slot == SlotType.Engine) return (byte)(Array.IndexOf(Defs.Modules, m) + 1);
+        return 0;
+    }
+
+    static byte Unit(float f) => (byte)(Math.Clamp(float.IsFinite(f) ? f : 0, 0, 1) * 255);
 
     public byte[] Serialize()
     {
@@ -69,6 +84,7 @@ public sealed class SystemSnapshot
             bw.Write((byte)(Math.Clamp(s.ShieldFrac, 0, 1) * 255)); bw.Write((byte)(Math.Clamp(s.HullFrac, 0, 1) * 255));
             bw.Write((byte)(Math.Clamp(s.Thrust, 0, 2.5f) * 100));
             bw.Write((sbyte)(Math.Clamp(s.SideThrust, -1, 1) * 127));
+            bw.Write(Unit(s.RevThrust)); bw.Write(Unit(s.HeatFrac)); bw.Write(s.Engine);
             bw.Write((byte)((s.Boosting ? 1 : 0) | (s.WarpIn ? 2 : 0) | (s.Overheated ? 4 : 0)));
             bw.Write(s.Name ?? "");
         }
@@ -76,12 +92,12 @@ public sealed class SystemSnapshot
         foreach (var p in Projectiles)
         {
             bw.Write(p.Id); bw.Write(p.Kind);
-            bw.Write(p.Pos.X); bw.Write(p.Pos.Y); bw.Write(p.Vel.X); bw.Write(p.Vel.Y);
+            bw.Write(p.Pos.X); bw.Write(p.Pos.Y); bw.Write(p.Vel.X); bw.Write(p.Vel.Y); bw.Write(Unit(p.HeatFrac));
         }
         bw.Write((ushort)Events.Count);
         foreach (var e in Events)
         {
-            bw.Write((byte)e.Kind); bw.Write(e.Pos.X); bw.Write(e.Pos.Y); bw.Write(e.Size); bw.Write(e.ShipId);
+            bw.Write((byte)e.Kind); bw.Write(e.Pos.X); bw.Write(e.Pos.Y); bw.Write(e.Size); bw.Write(e.ShipId); bw.Write(e.Weapon);
         }
         return ms.ToArray();
     }
@@ -99,7 +115,7 @@ public sealed class SystemSnapshot
                 Id = br.ReadInt32(), PlayerId = br.ReadInt32(), Hull = br.ReadByte(), Faction = (Faction)br.ReadByte(),
                 Pos = new Vector2(br.ReadSingle(), br.ReadSingle()), Vel = new Vector2(br.ReadSingle(), br.ReadSingle()),
                 Heading = br.ReadSingle(), ShieldFrac = br.ReadByte() / 255f, HullFrac = br.ReadByte() / 255f, Thrust = br.ReadByte() / 100f,
-                SideThrust = br.ReadSByte() / 127f,
+                SideThrust = br.ReadSByte() / 127f, RevThrust = br.ReadByte() / 255f, HeatFrac = br.ReadByte() / 255f, Engine = br.ReadByte(),
             };
             byte flags = br.ReadByte();
             s.Boosting = (flags & 1) != 0; s.WarpIn = (flags & 2) != 0; s.Overheated = (flags & 4) != 0;
@@ -112,12 +128,13 @@ public sealed class SystemSnapshot
             {
                 Id = br.ReadInt32(), Kind = br.ReadByte(),
                 Pos = new Vector2(br.ReadSingle(), br.ReadSingle()), Vel = new Vector2(br.ReadSingle(), br.ReadSingle()),
+                HeatFrac = br.ReadByte() / 255f,
             });
         n = br.ReadUInt16();
         for (int i = 0; i < n; i++)
             snap.Events.Add(new SimEvent
             {
-                Kind = (SimEventKind)br.ReadByte(), Pos = new Vector2(br.ReadSingle(), br.ReadSingle()), Size = br.ReadSingle(), ShipId = br.ReadInt32(),
+                Kind = (SimEventKind)br.ReadByte(), Pos = new Vector2(br.ReadSingle(), br.ReadSingle()), Size = br.ReadSingle(), ShipId = br.ReadInt32(), Weapon = br.ReadByte(),
             });
         return snap;
     }

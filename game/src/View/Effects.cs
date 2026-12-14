@@ -4,8 +4,9 @@ using Godot;
 namespace ExpandedFrontier.View;
 
 /// <summary>
-/// Weapon and combat effects (GDD §14.3): tracers and beam bolts, muzzle flashes, sparks and debris, shield ripples,
-/// layered explosions with lingering smoke, missile smoke and engine plumes. CPU particles so they work on every renderer.
+/// Weapon and combat effects (GDD §14.3): tracers and laser bolts with per-weapon signatures, muzzle flashes, laser impact
+/// flares, sparks and debris, shield ripples, layered explosions with lingering smoke, missile smoke, and engines (plume,
+/// core, flare, manoeuvring jets) coloured by engine module and showing boost and heat. CPU particles so they work on every renderer.
 /// </summary>
 public static class Effects
 {
@@ -142,38 +143,102 @@ public static class Effects
 
     // ------------------------------------------------------------------ Shaders
 
-    static Shader _tracer, _plume, _shield, _ring;
+    static Shader _tracer, _plume, _shield, _ring, _flare;
 
-    /// <summary>A streak along local X (mesh spans -0.5..0.5): bright white-hot head fading to a coloured tail.</summary>
+    /// <summary>
+    /// A laser bolt or tracer on a flat quad along local X (mesh spans -0.5..0.5, head at +X): a white-hot core inside a
+    /// coloured halo, fading toward the tail. Per weapon: core width, halo strength, shimmer (the beam lance) and taper.
+    /// Per shot: heat of the ship that fired it (redder and more unstable) and a seed so shots don't flicker in step.
+    /// </summary>
     static Shader TracerShader => _tracer ??= new Shader { Code = @"
 shader_type spatial;
 render_mode unshaded, blend_add, cull_disabled, depth_draw_never, shadows_disabled;
 uniform vec3 color : source_color;
 uniform float energy = 3.0;
+uniform float core = 0.3;
+uniform float halo = 0.6;
+uniform float shimmer = 0.0;
+uniform float taper = 1.6;
 instance uniform float fade = 1.0;
+instance uniform float heat = 0.0;
+instance uniform float seed = 0.0;
 varying float u;
-varying float r;
-void vertex() { u = VERTEX.x + 0.5; r = length(VERTEX.yz) * 2.0; }
+varying float v;
+void vertex() { u = VERTEX.x + 0.5; v = VERTEX.z * 2.0; }
 void fragment() {
-    float a = pow(clamp(u, 0.0, 1.0), 1.6) * fade;
-    vec3 c = mix(color, vec3(1.0), pow(clamp(u, 0.0, 1.0), 6.0) * 0.8);
-    ALBEDO = c * energy * a;
+    float uu = clamp(u, 0.0, 1.0);
+    float time = TIME + seed * 7.31;
+    float wob = 1.0 + shimmer * 0.2 * sin(uu * 30.0 - time * 45.0);
+    float d = abs(v) * wob;
+    float body = pow(uu, taper) * (1.0 - smoothstep(0.95, 1.0, uu));
+    float core_i = 1.0 - smoothstep(core * 0.45, core, d);
+    float halo_i = exp(-d * d * 5.0) * halo;
+    float fl = 1.0 + (0.1 + 0.4 * heat) * sin(time * 70.0) * sin(time * 29.0 + 2.0);
+    float bands = 1.0 + shimmer * 0.25 * sin(uu * 90.0 - time * 80.0);
+    vec3 hue = mix(color, vec3(1.0, 0.22, 0.06), heat * 0.8);
+    vec3 c = mix(hue, vec3(1.0), 0.85 - 0.55 * heat) * core_i * 1.5 + hue * halo_i * (1.0 + heat * 0.5);
+    c += vec3(1.0) * pow(uu, 12.0) * core_i * 0.8;
+    ALBEDO = c * energy * body * fl * bands * fade;
 }" };
 
-    /// <summary>Engine plume: a cone whose wide end sits on the nozzle, fading to the tip; brightness per instance.</summary>
+    /// <summary>
+    /// Engine plume: a cone whose wide end sits on the nozzle, fading to the tip. Flickers, streams licks of flame, shows
+    /// standing shock diamonds (strongest when boosting) and turns red and sputters as the ship overheats.
+    /// </summary>
     static Shader PlumeShader => _plume ??= new Shader { Code = @"
 shader_type spatial;
 render_mode unshaded, blend_add, cull_disabled, depth_draw_never, shadows_disabled;
 instance uniform vec3 color : source_color = vec3(0.5, 0.8, 1.0);
 instance uniform float power = 1.0;
+instance uniform float heat = 0.0;
+instance uniform float boost = 0.0;
+instance uniform float seed = 0.0;
+instance uniform float flicker = 1.0;
+instance uniform float diamonds = 1.0;
 varying float t;
-void vertex() { t = 0.5 - VERTEX.y; }
+varying float ang;
+float hash(float n) { return fract(sin(n) * 43758.5453); }
+void vertex() { t = 0.5 - VERTEX.y; ang = atan(VERTEX.z, VERTEX.x); }
 void fragment() {
-    float k = 1.0 - clamp(t, 0.0, 1.0);   // pow() of a negative is NaN, which bloom smears into white discs
-    float a = pow(k, 1.8) * power;
-    float core = pow(abs(dot(NORMAL, VIEW)), 2.0);
-    vec3 c = mix(color, vec3(1.0), pow(k, 10.0) * 0.5);
-    ALBEDO = c * a * (0.15 + 0.55 * core);
+    float tt = clamp(t, 0.0, 1.0);
+    float k = 1.0 - tt;   // pow() of a negative is NaN, which bloom smears into white discs
+    float time = TIME + seed * 10.0;
+    float fl = 1.0 + flicker * (0.07 + 0.25 * heat) * sin(time * 47.0) * sin(time * 31.0 + 1.7);
+    float drop = step(hash(floor(time * 18.0) + seed), heat * heat * 0.55);
+    fl *= 1.0 - drop * 0.75;
+    float streaks = 0.82 + 0.18 * sin(ang * 5.0 + tt * 9.0 - time * 38.0);
+    float spacing = mix(5.0, 7.0, boost);
+    float dia = pow(0.5 + 0.5 * cos(tt * spacing * 6.2831), mix(8.0, 14.0, boost))
+              * smoothstep(0.02, 0.12, tt) * k * diamonds * (0.3 + 0.7 * boost);
+    float a = pow(k, mix(1.8, 1.2, boost)) * power * fl;
+    float rim = pow(abs(dot(NORMAL, VIEW)), 1.5);
+    vec3 hot = mix(color, vec3(1.0, 0.25, 0.08), heat * 0.85);
+    vec3 c = mix(hot, vec3(1.0), clamp(pow(k, 6.0) * 0.6 + boost * 0.3 * k, 0.0, 1.0));
+    ALBEDO = c * (a * streaks * (0.25 + 0.75 * rim) + dia * 1.6 * power) * (1.6 + boost * 0.6);
+}" };
+
+    /// <summary>A camera-facing glow with an optional horizontal lens streak: nozzle flares, bolt coronas.</summary>
+    static Shader FlareShader => _flare ??= new Shader { Code = @"
+shader_type spatial;
+render_mode unshaded, blend_add, cull_disabled, depth_draw_never, shadows_disabled;
+instance uniform vec3 color : source_color = vec3(1.0);
+instance uniform float intensity = 1.0;
+instance uniform float streak = 0.0;
+instance uniform float seed = 0.0;
+instance uniform float pulse = 0.0;
+void vertex() {
+    vec3 sc = vec3(length(MODEL_MATRIX[0].xyz), length(MODEL_MATRIX[1].xyz), length(MODEL_MATRIX[2].xyz));
+    MODELVIEW_MATRIX = VIEW_MATRIX * mat4(INV_VIEW_MATRIX[0] * sc.x, INV_VIEW_MATRIX[1] * sc.y, INV_VIEW_MATRIX[2] * sc.z, MODEL_MATRIX[3]);
+    MODELVIEW_NORMAL_MATRIX = mat3(MODELVIEW_MATRIX);
+}
+void fragment() {
+    vec2 p = (UV - 0.5) * 2.0;
+    float r2 = dot(p, p);
+    float glow = exp(-r2 * 5.0) + 0.6 * exp(-r2 * 40.0);
+    float s = exp(-abs(p.y) * 28.0) * (1.0 - smoothstep(0.0, 1.0, abs(p.x))) * streak;
+    float pl = 1.0 + pulse * 0.3 * sin((TIME + seed * 3.7) * 40.0);
+    vec3 c = mix(color, vec3(1.0), exp(-r2 * 30.0) * 0.7);
+    ALBEDO = c * (glow + s) * intensity * pl;
 }" };
 
     /// <summary>Shield bubble: fresnel rim plus a bright patch facing the hit, fading out.</summary>
@@ -207,38 +272,93 @@ void fragment() {
 
     // ------------------------------------------------------------------ Projectiles
 
-    /// <summary>How each weapon's shot looks: colour, streak length (units) and thickness.</summary>
-    public sealed record Look(Color Color, float Length, float Width, float Energy = 3f);
+    /// <summary>
+    /// How each weapon's shot looks. Width is the full glow width (halo included); Core is the white core's share of it.
+    /// Darts: parallel bolts per shot (the pulse laser's paired darts). Corona: size of a pulsing glow on the bolt's head.
+    /// </summary>
+    public sealed record Look(Color Color, float Length, float Width, float Energy = 3f, float Core = 0.35f, float Halo = 0.6f,
+                              float Shimmer = 0f, int Darts = 1, float Corona = 0f, float Taper = 1.6f, float Impact = 1f);
 
     public static Look ProjectileLook(string moduleId) => moduleId switch
     {
-        "pulse_laser" => new(new Color(0.25f, 0.8f, 1f), 6f, 0.22f, 3.5f),
-        "heavy_laser" => new(new Color(0.4f, 0.5f, 1f), 9f, 0.42f, 4f),
-        "beam_turret" => new(new Color(0.55f, 0.95f, 1f), 7f, 0.18f, 3.5f),
-        "autocannon" => new(new Color(1f, 0.68f, 0.28f), 7f, 0.12f, 3f),
-        "point_turret" => new(new Color(1f, 0.78f, 0.38f), 5f, 0.1f, 3f),
-        "railgun" => new(new Color(0.75f, 1f, 0.9f), 16f, 0.16f, 4.5f),
-        "missile_rack" => new(new Color(1f, 0.55f, 0.2f), 1.2f, 0.3f, 3f),
-        _ => new(Colors.White, 4f, 0.15f),
+        // Quick paired darts.
+        "pulse_laser" => new(new Color(0.25f, 0.8f, 1f), 4.5f, 0.75f, 4.5f, Core: 0.3f, Halo: 0.75f, Darts: 2, Taper: 1.3f, Impact: 1f),
+        // A thick bolt with a pulsing corona and a heavy impact.
+        "heavy_laser" => new(new Color(0.45f, 0.5f, 1f), 9f, 1.7f, 5f, Core: 0.32f, Halo: 0.95f, Corona: 2.4f, Impact: 2f),
+        // A thin, long, shimmering lance.
+        "beam_turret" => new(new Color(0.55f, 0.95f, 1f), 18f, 0.6f, 4.5f, Core: 0.22f, Halo: 0.7f, Shimmer: 1f, Taper: 0.7f, Impact: 0.8f),
+        "autocannon" => new(new Color(1f, 0.68f, 0.28f), 7f, 0.38f, 3.2f, Core: 0.5f, Halo: 0.35f),
+        "point_turret" => new(new Color(1f, 0.78f, 0.38f), 5f, 0.32f, 3.2f, Core: 0.5f, Halo: 0.35f),
+        // Railgun: a bright, hard core; it also leaves an ion trail.
+        "railgun" => new(new Color(0.75f, 1f, 0.9f), 16f, 0.8f, 6f, Core: 0.22f, Halo: 0.8f, Corona: 1.1f, Impact: 1.4f),
+        "missile_rack" => new(new Color(1f, 0.55f, 0.2f), 1.2f, 0.8f, 3f, Core: 0.4f, Halo: 0.6f),
+        _ => new(Colors.White, 4f, 0.4f),
     };
 
-    static readonly Dictionary<string, ShaderMaterial> TracerMats = new();
-    static readonly BoxMesh UnitBox = new() { Size = Vector3.One };
+    /// <summary>Lasers get the coloured impact flare on top of the shared shield/hull hit; kinetic rounds don't.</summary>
+    public static bool IsEnergyLook(string moduleId) => moduleId is "pulse_laser" or "heavy_laser" or "beam_turret" or "railgun";
 
-    /// <summary>A tracer streak. Its head sits at the node origin; GameView stretches it along the flight path.</summary>
-    public static Node3D Tracer(string moduleId)
+    static readonly Dictionary<string, ShaderMaterial> TracerMats = new();
+    static readonly PlaneMesh UnitQuad = new() { Size = Vector2.One };
+    static readonly QuadMesh FlareQuad = new() { Size = Vector2.One };
+    static ShaderMaterial _flareMat;
+    static ShaderMaterial FlareMat => _flareMat ??= new ShaderMaterial { Shader = FlareShader };
+
+    static ShaderMaterial TracerMat(string moduleId)
+    {
+        if (TracerMats.TryGetValue(moduleId, out var mat)) return mat;
+        var look = ProjectileLook(moduleId);
+        mat = new ShaderMaterial { Shader = TracerShader };
+        mat.SetShaderParameter("color", look.Color);
+        mat.SetShaderParameter("energy", look.Energy);
+        mat.SetShaderParameter("core", look.Core);
+        mat.SetShaderParameter("halo", look.Halo);
+        mat.SetShaderParameter("shimmer", look.Shimmer);
+        mat.SetShaderParameter("taper", look.Taper);
+        TracerMats[moduleId] = mat;
+        return mat;
+    }
+
+    /// <summary>Maps 0..1 ship heat to how strongly effects show it: nothing until it builds, full when overheated.</summary>
+    public static float HeatLook(float heatFrac, bool overheated = false) => overheated ? 1f : Mathf.SmoothStep(0.4f, 1f, heatFrac) * 0.85f;
+
+    static MeshInstance3D Flare(Color c, float intensity, float seed)
+    {
+        var mi = new MeshInstance3D { Mesh = FlareQuad, MaterialOverride = FlareMat, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+        mi.SetInstanceShaderParameter("color", c);
+        mi.SetInstanceShaderParameter("intensity", intensity);
+        mi.SetInstanceShaderParameter("seed", seed);
+        return mi;
+    }
+
+    /// <summary>
+    /// A shot. Its head sits at the node origin; GameView stretches it along the flight path. heatFrac is the firing
+    /// ship's heat when it fired; seed (the projectile id) keeps neighbouring shots from flickering in step.
+    /// </summary>
+    public static Node3D Tracer(string moduleId, float heatFrac = 0f, int seed = 0)
     {
         var look = ProjectileLook(moduleId);
-        if (!TracerMats.TryGetValue(moduleId, out var mat))
-        {
-            mat = new ShaderMaterial { Shader = TracerShader };
-            mat.SetShaderParameter("color", look.Color);
-            mat.SetShaderParameter("energy", look.Energy);
-            TracerMats[moduleId] = mat;
-        }
+        var mat = TracerMat(moduleId);
+        float heat = HeatLook(heatFrac);
+        float sd = (seed * 0.618034f) % 1f;
         var root = new Node3D();
-        var streak = new MeshInstance3D { Mesh = UnitBox, MaterialOverride = mat, Name = "Streak", CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
-        root.AddChild(streak);
+        for (int i = 0; i < look.Darts; i++)
+        {
+            var streak = new MeshInstance3D { Mesh = UnitQuad, MaterialOverride = mat, Name = $"Streak{i}", CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+            streak.SetInstanceShaderParameter("heat", heat);
+            streak.SetInstanceShaderParameter("seed", sd + i * 0.37f);
+            root.AddChild(streak);
+        }
+        if (look.Corona > 0)
+        {
+            var hue = look.Color.Lerp(new Color(1f, 0.3f, 0.1f), heat * 0.6f);
+            var corona = Flare(hue, 1.1f, sd);
+            corona.Name = "Corona";
+            corona.Scale = Vector3.One * look.Corona;
+            corona.SetInstanceShaderParameter("pulse", 1f + heat * 2f);
+            corona.SetInstanceShaderParameter("streak", 0.35f);
+            root.AddChild(corona);
+        }
         if (moduleId == "missile_rack")
         {
             var body = new MeshInstance3D
@@ -262,14 +382,24 @@ void fragment() {
         return root;
     }
 
-    /// <summary>Stretches a tracer so its tail trails the head by up to its full length, never behind the muzzle.</summary>
+    /// <summary>
+    /// Stretches a shot so its tail trails the head by up to its full length, never behind the muzzle. Paired darts sit
+    /// side by side, the second a little behind the first.
+    /// </summary>
     public static void SetTracer(Node3D tracer, string moduleId, float travelled)
     {
         var look = ProjectileLook(moduleId);
-        float len = Mathf.Clamp(travelled, 0.3f, look.Length);
-        var streak = tracer.GetNode<MeshInstance3D>("Streak");
-        streak.Scale = new Vector3(len, look.Width, look.Width);
-        streak.Position = new Vector3(-len / 2, 0, 0);
+        for (int i = 0; i < look.Darts; i++)
+        {
+            var streak = tracer.GetNode<MeshInstance3D>($"Streak{i}");
+            float back = i * look.Length * 0.45f;
+            float lateral = look.Darts > 1 ? (i - (look.Darts - 1) / 2f) * look.Width * 0.8f : 0f;
+            float len = Mathf.Min(travelled - back, look.Length);
+            streak.Visible = len > 0.15f;
+            len = Mathf.Max(len, 0.15f);
+            streak.Scale = new Vector3(len, 1, look.Width);
+            streak.Position = new Vector3(-back - len / 2, 0, lateral);
+        }
     }
 
     /// <summary>Lets a missile's smoke trail linger after the missile is gone.</summary>
@@ -284,30 +414,50 @@ void fragment() {
         FreeLater(smoke, (float)smoke.Lifetime + 0.2f);
     }
 
-    /// <summary>A railgun slug leaves a faint ion trail along its whole path that fades out.</summary>
+    /// <summary>A railgun slug leaves an ion trail along its whole path that fades out.</summary>
     public static void IonTrail(Node parent, Vector3 from, Vector3 to)
     {
         var d = to - from;
         float len = d.Length();
         if (len < 1f) return;
-        var mi = new MeshInstance3D { Mesh = UnitBox, MaterialOverride = TracerMats.GetValueOrDefault("railgun"), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
-        if (mi.MaterialOverride == null) return;
+        var mi = new MeshInstance3D { Mesh = UnitQuad, MaterialOverride = TracerMat("railgun"), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
         parent.AddChild(mi);
         mi.GlobalPosition = (from + to) / 2;
         mi.Rotation = new Vector3(0, -Mathf.Atan2(d.Z, d.X), 0);
-        mi.Scale = new Vector3(len, 0.08f, 0.08f);
-        mi.SetInstanceShaderParameter("fade", 0.5f);
+        mi.Scale = new Vector3(len, 1, 0.55f);
+        mi.SetInstanceShaderParameter("fade", 0.55f);
+        mi.SetInstanceShaderParameter("seed", GD.Randf());
         var tw = mi.CreateTween();
-        tw.TweenMethod(Callable.From<float>(f => mi.SetInstanceShaderParameter("fade", f)), 0.5f, 0f, 0.6f);
+        tw.TweenMethod(Callable.From<float>(f => mi.SetInstanceShaderParameter("fade", f)), 0.55f, 0f, 0.8f).SetEase(Tween.EaseType.In);
         tw.TweenCallback(Callable.From(mi.QueueFree));
     }
 
-    public static void MuzzleFlash(Node parent, Vector3 pos, Vector3 dir, Color c)
+    /// <summary>Muzzle flash sized to the weapon; heavy guns also light up their surroundings for a moment.</summary>
+    public static void MuzzleFlash(Node parent, Vector3 pos, Vector3 dir, Color c, string moduleId = "")
     {
-        var p = Burst(parent, pos, 5, 0.12f, 6, 16, 0.5f,
-            Ramp((0, new Color(1, 1, 1, 1)), (0.4f, new Color(c, 0.8f)), (1, new Color(c, 0))), new QuadMesh { Size = Vector2.One, Material = Glow }, 25f);
+        var look = ProjectileLook(moduleId);
+        float k = Mathf.Clamp(look.Width / 0.75f, 0.6f, 2.2f);
+        var p = Burst(parent, pos, (int)(5 + 3 * k), 0.14f, 6, 18 * k, 0.5f * k,
+            Ramp((0, new Color(1, 1, 1, 1)), (0.4f, new Color(c, 0.85f)), (1, new Color(c, 0))), new QuadMesh { Size = Vector2.One, Material = Glow }, 25f);
         p.Direction = dir;
-        Glint(parent, pos, new Color(c.Lerp(Colors.White, 0.4f), 0.8f), 0.4f, 0.9f, 0.09f);
+        Glint(parent, pos, new Color(c.Lerp(Colors.White, 0.45f), 0.95f), 0.5f * k, 1.3f * k, 0.1f);
+        if (moduleId is "heavy_laser" or "railgun") Flash(parent, pos, c, 3f, 14f, 0.12f);
+    }
+
+    /// <summary>The weapon-coloured part of a laser hit: a flare, sparks in the beam's colour, and for heavy weapons a ring and light.</summary>
+    public static void WeaponImpact(Node parent, Vector3 pos, string moduleId)
+    {
+        var look = ProjectileLook(moduleId);
+        var c = look.Color;
+        float k = look.Impact;
+        Glint(parent, pos, new Color(c.Lerp(Colors.White, 0.5f), 1f), 0.5f * k, 2.2f * k, 0.16f + 0.06f * k);
+        var sp = Sparks(parent, pos, (int)(6 * k), 8, 22 * k, 0.35f, c);
+        sp.ScaleAmountMin = 0.5f; sp.ScaleAmountMax = 0.9f;
+        if (k >= 1.4f)
+        {
+            Shockwave(parent, pos, 1.8f * k, c, 0.3f);
+            Flash(parent, pos, c, 4f * k, 10f * k, 0.18f);
+        }
     }
 
     // ------------------------------------------------------------------ Impacts and explosions
@@ -410,28 +560,163 @@ void fragment() {
 
     // ------------------------------------------------------------------ Engines
 
-    /// <summary>A plume on one nozzle: base on the nozzle, pointing aft (-X). Brightness and length are set per frame.</summary>
-    public static MeshInstance3D Plume(Color c, float radius)
+    /// <summary>How an engine module burns: outer flame and core colours, plume length and flicker.</summary>
+    public sealed record EngineLook(Color Outer, Color Core, float Length, float Flicker);
+
+    public static EngineLook EngineLookFor(string engineId) => engineId switch
+    {
+        "engine_s" => new(new Color(0.35f, 0.62f, 1f), new Color(0.82f, 0.93f, 1f), 1f, 1f),
+        "engine_racer" => new(new Color(1f, 0.26f, 0.6f), new Color(1f, 0.66f, 0.32f), 1.3f, 1.5f),
+        _ => new(new Color(0.55f, 0.6f, 0.72f), new Color(0.86f, 0.88f, 0.95f), 0.8f, 1f),
+    };
+
+    /// <summary>Everything that makes up one ship's engines. Built once per ship visual, updated every frame.</summary>
+    public sealed class EngineRig
+    {
+        internal sealed class Nozzle
+        {
+            public MeshInstance3D Outer, Core, Flare;
+            public Vector3 Pos;
+            public float R, Seed;
+        }
+        internal readonly List<Nozzle> Nozzles = new();
+        internal CpuParticles3D Trail;
+        internal readonly CpuParticles3D[] Jets = new CpuParticles3D[4];   // left side, right side, nose left, nose right
+        internal OmniLight3D Light;
+        internal string EngineId;
+        internal EngineLook Look;
+        internal float Radius, Thrust, Boost, Heat;
+    }
+
+    static readonly CylinderMesh PlumeMesh = new() { TopRadius = 1f, BottomRadius = 0.25f, Height = 1f, RadialSegments = 12, Rings = 1, CapTop = false, CapBottom = false };
+    static readonly CylinderMesh CoreMesh = new() { TopRadius = 1f, BottomRadius = 0.1f, Height = 1f, RadialSegments = 10, Rings = 1, CapTop = false, CapBottom = false };
+
+    static MeshInstance3D PlumeCone(Mesh mesh, float seed)
     {
         var mi = new MeshInstance3D
         {
-            Mesh = new CylinderMesh { TopRadius = 1f, BottomRadius = 0.25f, Height = 1f, RadialSegments = 10, Rings = 1, CapTop = false, CapBottom = false },
-            MaterialOverride = new ShaderMaterial { Shader = PlumeShader }, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            Mesh = mesh, MaterialOverride = new ShaderMaterial { Shader = PlumeShader }, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
             RotationDegrees = new Vector3(0, 0, -90),
         };
-        mi.SetInstanceShaderParameter("color", c.Lerp(Colors.White, 0.3f));
-        mi.SetMeta("r", radius);
+        mi.SetInstanceShaderParameter("seed", seed);
         return mi;
     }
 
-    /// <summary>Sizes a plume for the current thrust (0..1.5, above 1 while boosting).</summary>
-    public static void SetPlume(MeshInstance3D plume, Vector3 nozzle, float thrust)
+    static CpuParticles3D Jet(Vector3 pos, Vector3 dir, float radius)
     {
-        float r = (float)plume.GetMeta("r");
-        float len = r * (1.5f + 7f * thrust);
-        plume.Scale = new Vector3(r * 0.95f, len, r * 0.95f);
-        plume.Position = nozzle + new Vector3(-len / 2, 0, 0);
-        plume.SetInstanceShaderParameter("power", 0.1f + 0.9f * Mathf.Clamp(thrust, 0f, 1.5f));
+        return new CpuParticles3D
+        {
+            Amount = 14, Lifetime = 0.35f, LocalCoords = false, Emitting = false, Position = pos,
+            Direction = dir, Spread = 12, Gravity = Vector3.Zero,
+            InitialVelocityMin = 6, InitialVelocityMax = 11, DampingMin = 12, DampingMax = 20,
+            ScaleAmountMin = radius * 0.3f, ScaleAmountMax = radius * 0.45f, ScaleAmountCurve = Curve(0.4f, 1.8f),
+            ColorRamp = Ramp((0, new Color(1f, 1f, 1f, 0.9f)), (0.3f, new Color(0.75f, 0.85f, 1f, 0.5f)), (1, new Color(0.6f, 0.7f, 0.9f, 0))),
+            Mesh = new QuadMesh { Size = Vector2.One, Material = Glow },
+        };
+    }
+
+    /// <summary>
+    /// Builds a ship's engines: per nozzle an outer flame, a white-hot core and a flare; the exhaust wake; manoeuvring
+    /// jets on the flanks and nose; and a light that washes the hull. Nozzles are in model space, pointing aft (-X).
+    /// </summary>
+    public static EngineRig BuildEngine(Node3D model, Node3D root, IEnumerable<(Vector3 pos, float r)> nozzles, float radius, int seed)
+    {
+        var rig = new EngineRig { Radius = radius };
+        int n = 0;
+        foreach (var (pos, r) in nozzles)
+        {
+            float sd = (seed * 0.618034f + n++ * 0.31f) % 1f;
+            var nz = new EngineRig.Nozzle { Pos = pos, R = r, Seed = sd, Outer = PlumeCone(PlumeMesh, sd), Core = PlumeCone(CoreMesh, sd + 0.5f), Flare = Flare(Colors.White, 0, sd) };
+            nz.Core.SetInstanceShaderParameter("diamonds", 0f);
+            model.AddChild(nz.Outer);
+            model.AddChild(nz.Core);
+            model.AddChild(nz.Flare);
+            nz.Flare.Position = pos + new Vector3(-r * 0.4f, 0, 0);
+            rig.Nozzles.Add(nz);
+        }
+        rig.Trail = EngineTrail(Colors.White, radius);
+        root.AddChild(rig.Trail);
+        rig.Trail.Position = new Vector3(-radius * 0.95f, 0, 0);
+
+        // Sim "right" is local +Z: thrusting right vents gas out of the left (-Z) flank, and braking vents from the nose.
+        rig.Jets[0] = Jet(new Vector3(radius * 0.2f, 0, -radius * 0.55f), Vector3.Forward, radius);
+        rig.Jets[1] = Jet(new Vector3(radius * 0.2f, 0, radius * 0.55f), Vector3.Back, radius);
+        rig.Jets[2] = Jet(new Vector3(radius * 0.75f, 0, -radius * 0.2f), new Vector3(1, 0, -0.35f).Normalized(), radius);
+        rig.Jets[3] = Jet(new Vector3(radius * 0.75f, 0, radius * 0.2f), new Vector3(1, 0, 0.35f).Normalized(), radius);
+        foreach (var j in rig.Jets) root.AddChild(j);
+
+        rig.Light = new OmniLight3D { LightEnergy = 0, OmniRange = radius * 4.5f, ShadowEnabled = false, Position = new Vector3(-radius * 1.3f, radius * 0.4f, 0) };
+        root.AddChild(rig.Light);
+        return rig;
+    }
+
+    /// <summary>
+    /// Per-frame engine update. thrust is main-engine output (0..1.5), side -1..1 (positive = thrusting toward local +Z),
+    /// rev 0..1 braking thrust, heatFrac 0..1 of heat capacity.
+    /// </summary>
+    public static void UpdateEngine(EngineRig rig, string engineId, float thrust, bool boosting, float heatFrac, bool overheated,
+                                    float side, float rev, float dt, double time)
+    {
+        if (rig.EngineId != engineId)
+        {
+            rig.EngineId = engineId;
+            rig.Look = EngineLookFor(engineId);
+            var c = rig.Look.Outer;
+            rig.Trail.ColorRamp = Ramp((0, new Color(rig.Look.Core, 0.3f)), (0.3f, new Color(c, 0.18f)), (1, new Color(c, 0)));
+        }
+        var look = rig.Look;
+        // Ease toward the targets so plumes swell and die smoothly rather than popping.
+        float e = 1f - Mathf.Exp(-dt * 8f);
+        rig.Thrust = Mathf.Lerp(rig.Thrust, Mathf.Max(0, thrust), e);
+        rig.Boost = Mathf.Lerp(rig.Boost, boosting ? 1f : 0f, 1f - Mathf.Exp(-dt * 6f));
+        rig.Heat = Mathf.Lerp(rig.Heat, HeatLook(heatFrac, overheated), 1f - Mathf.Exp(-dt * 3f));
+        float th = Mathf.Clamp(rig.Thrust, 0f, 1.5f), boost = rig.Boost, heat = rig.Heat;
+
+        // A ragged length wobble; much worse when hot.
+        float wobble = 1f + (0.03f + 0.12f * heat) * Mathf.Sin((float)time * 23f) * Mathf.Sin((float)time * 37f + 1.3f);
+        var hot = new Color(1f, 0.25f, 0.08f);
+        foreach (var nz in rig.Nozzles)
+        {
+            float r = nz.R;
+            float len = r * (1.5f + 7f * th) * look.Length * (1f + 0.7f * boost) * wobble;
+            float power = 0.1f + 0.9f * th;
+
+            nz.Outer.Scale = new Vector3(r * 0.95f, len, r * 0.95f);
+            nz.Outer.Position = nz.Pos + new Vector3(-len / 2, 0, 0);
+            SetPlumeParams(nz.Outer, look.Outer.Lerp(Colors.White, 0.15f), power, heat, boost, look.Flicker);
+
+            float clen = len * (0.45f + 0.15f * boost);
+            nz.Core.Scale = new Vector3(r * 0.5f, clen, r * 0.5f);
+            nz.Core.Position = nz.Pos + new Vector3(-clen / 2, 0, 0);
+            SetPlumeParams(nz.Core, look.Core, power * 1.3f, heat * 0.7f, boost, look.Flicker);
+
+            nz.Flare.Scale = Vector3.One * r * (2f + 2.5f * th + 3.5f * boost);
+            nz.Flare.SetInstanceShaderParameter("color", look.Core.Lerp(hot, heat * 0.7f));
+            nz.Flare.SetInstanceShaderParameter("intensity", 0.2f + 0.5f * th + 0.8f * boost);
+            nz.Flare.SetInstanceShaderParameter("streak", boost);
+            nz.Flare.SetInstanceShaderParameter("pulse", 0.3f + 2f * heat);
+        }
+
+        rig.Trail.Emitting = th > 0.05f;
+        float trailScale = rig.Radius * (0.12f + th * 0.22f) * (1f + 0.5f * boost);
+        rig.Trail.ScaleAmountMin = trailScale * 0.8f;
+        rig.Trail.ScaleAmountMax = trailScale;
+
+        rig.Jets[0].Emitting = side > 0.2f;
+        rig.Jets[1].Emitting = side < -0.2f;
+        rig.Jets[2].Emitting = rig.Jets[3].Emitting = rev > 0.2f;
+
+        rig.Light.LightColor = look.Outer.Lerp(hot, heat * 0.7f);
+        rig.Light.LightEnergy = (0.25f + 1.2f * th + 2.2f * boost) * (1f - 0.4f * heat * Mathf.Abs(Mathf.Sin((float)time * 29f)));
+    }
+
+    static void SetPlumeParams(MeshInstance3D mi, Color c, float power, float heat, float boost, float flicker)
+    {
+        mi.SetInstanceShaderParameter("color", c);
+        mi.SetInstanceShaderParameter("power", power);
+        mi.SetInstanceShaderParameter("heat", heat);
+        mi.SetInstanceShaderParameter("boost", boost);
+        mi.SetInstanceShaderParameter("flicker", flicker);
     }
 
     /// <summary>Faint exhaust wake left in space behind a ship.</summary>

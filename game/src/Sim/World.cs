@@ -122,7 +122,7 @@ public sealed class World
         return best;
     }
 
-    public void ApplyDamage(Ship victim, float damage, DamageType type, int attackerShipId, Vector2 at)
+    public void ApplyDamage(Ship victim, float damage, DamageType type, int attackerShipId, Vector2 at, byte weapon = 0)
     {
         var sys = Systems[victim.SystemId];
         var attacker = sys.Get(attackerShipId);
@@ -141,12 +141,12 @@ public sealed class World
             float absorbed = MathF.Min(victim.Shield, dmg * sMult);
             victim.Shield -= absorbed;
             dmg -= absorbed / sMult;
-            sys.Events.Add(new SimEvent { Kind = SimEventKind.HitShield, Pos = at, ShipId = victim.Id, Size = 1 });
+            sys.Events.Add(new SimEvent { Kind = SimEventKind.HitShield, Pos = at, ShipId = victim.Id, Size = 1, Weapon = weapon });
         }
         if (dmg > 0.01f)
         {
             victim.HullHp -= dmg * Defs.DamageMultiplier(type, false);
-            sys.Events.Add(new SimEvent { Kind = SimEventKind.HitHull, Pos = at, ShipId = victim.Id, Size = 1 });
+            sys.Events.Add(new SimEvent { Kind = SimEventKind.HitHull, Pos = at, ShipId = victim.Id, Size = 1, Weapon = weapon });
         }
         victim.ShieldCooldown = victim.Stats.ShieldDelay;
 

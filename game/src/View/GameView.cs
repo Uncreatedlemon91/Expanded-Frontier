@@ -60,9 +60,7 @@ public partial class GameView : Node3D
     {
         public Node3D Root;
         public Node3D Model;
-        public CpuParticles3D Trail;
-        public readonly List<(MeshInstance3D mesh, Vector3 nozzle)> Plumes = new();
-        public float Thrust;
+        public Effects.EngineRig Engine;
         public byte Hull;
         public float Radius;
     }
@@ -100,7 +98,7 @@ public partial class GameView : Node3D
     {
         var shader = new Shader { Code = SkyShader };
         var mat = new ShaderMaterial { Shader = shader };
-        return new Godot.Environment
+        var env = new Godot.Environment
         {
             BackgroundMode = Godot.Environment.BGMode.Sky,
             Sky = new Sky { SkyMaterial = mat },
@@ -110,11 +108,15 @@ public partial class GameView : Node3D
             TonemapMode = Godot.Environment.ToneMapper.Aces,
             TonemapExposure = 1.05f,
             GlowEnabled = true,
-            GlowIntensity = 0.8f,
+            GlowIntensity = 1.0f,
+            GlowStrength = 1.1f,
             GlowBloom = 0.05f,
             GlowHdrThreshold = 1.0f,
             GlowBlendMode = Godot.Environment.GlowBlendModeEnum.Additive,
         };
+        // A wider bloom level so bright bolts, plumes and flares spread a soft cinematic halo.
+        env.SetGlowLevel(5, 0.6f);
+        return env;
     }
 
     // Cold, realistic space (GDD §14.3): blue-black, a faint galactic band with dust lanes, dense small stars.
@@ -213,6 +215,10 @@ void fragment() {
     {
         var pos = Assets.To3(e.Pos, 0.5f);
         var audio = AudioManager.Instance;
+        // Laser hits add a flare in the weapon's own colour on top of the shared shield/hull hit.
+        if (e.Kind is SimEventKind.HitShield or SimEventKind.HitHull && e.Weapon > 0 && e.Weapon <= Defs.Modules.Length
+            && Effects.IsEnergyLook(Defs.Modules[e.Weapon - 1].Id))
+            Effects.WeaponImpact(_fx, pos, Defs.Modules[e.Weapon - 1].Id);
         switch (e.Kind)
         {
             case SimEventKind.Explosion:
@@ -438,13 +444,8 @@ void fragment() {
             float bank = Mathf.Clamp(Mathf.AngleDifference(vis.Root.Rotation.Y, -heading) * 6f - sb.SideThrust * 0.3f, -0.55f, 0.55f);
             vis.Root.Rotation = new Vector3(0, -heading, 0);
             vis.Model.Rotation = new Vector3(Mathf.Lerp(vis.Model.Rotation.X, -bank, 0.15f), 0, 0);
-            vis.Trail.Emitting = sb.Thrust > 0.05f;
-            float trailScale = vis.Radius * (0.12f + sb.Thrust * 0.22f);
-            vis.Trail.ScaleAmountMin = trailScale * 0.8f;
-            vis.Trail.ScaleAmountMax = trailScale;
-            // Plumes ease toward the throttle so they swell and die smoothly rather than popping.
-            vis.Thrust = Mathf.Lerp(vis.Thrust, Mathf.Max(0, sb.Thrust), 1f - Mathf.Exp(-(float)delta * 8f));
-            foreach (var (mesh, nozzle) in vis.Plumes) Effects.SetPlume(mesh, nozzle, vis.Thrust);
+            string engine = sb.Engine > 0 && sb.Engine <= Defs.Modules.Length ? Defs.Modules[sb.Engine - 1].Id : "";
+            Effects.UpdateEngine(vis.Engine, engine, sb.Thrust, sb.Boosting, sb.HeatFrac, sb.Overheated, sb.SideThrust, sb.RevThrust, (float)delta, _clock);
             vis.Root.Visible = !(sb.WarpIn && ((int)(_clock * 20) % 2 == 0));
             VisibleShips.Add((sb, pos));
         }
@@ -465,7 +466,7 @@ void fragment() {
             if (!_projectiles.TryGetValue(p.Id, out var pv))
             {
                 string module = p.Kind < Defs.Modules.Length ? Defs.Modules[p.Kind].Id : "";
-                pv = new ProjVisual { Node = Effects.Tracer(module), Module = module, Origin = pos };
+                pv = new ProjVisual { Node = Effects.Tracer(module, p.HeatFrac, p.Id), Module = module, Origin = pos };
                 AddChild(pv.Node);
                 _projectiles[p.Id] = pv;
                 if (_seenProjectiles.Add(p.Id))
@@ -473,7 +474,7 @@ void fragment() {
                     PlayFireSound(p);
                     // Shots are first seen a tick after firing: put the flash back at the muzzle.
                     pv.Origin = Assets.To3(p.Pos - p.Vel * (1f / 30f), 0.6f);
-                    Effects.MuzzleFlash(_fx, pv.Origin, v.Normalized(), Assets.WeaponColor(p.Kind));
+                    Effects.MuzzleFlash(_fx, pv.Origin, v.Normalized(), Assets.WeaponColor(p.Kind), module);
                 }
             }
             pv.Node.Position = pos;
@@ -505,17 +506,7 @@ void fragment() {
         v.Model = Assets.Model(hull.Model);
         HullPaint.Ship(v.Model, hull.Model, s.Faction, self, s.Id, color);
         v.Root.AddChild(v.Model);
-        v.Trail = Effects.EngineTrail(color, hull.Radius);
-        v.Root.AddChild(v.Trail);
-        v.Trail.Position = new Vector3(-hull.Radius * 0.95f, 0, 0);
-        var glow = color.Lerp(Colors.White, 0.35f);
-        foreach (var (nozzle, r) in Nozzles(hull.Model, hull.Radius))
-        {
-            var plume = Effects.Plume(glow, r);
-            v.Model.AddChild(plume);
-            v.Plumes.Add((plume, nozzle));
-            Effects.SetPlume(plume, nozzle, 0);
-        }
+        v.Engine = Effects.BuildEngine(v.Model, v.Root, Nozzles(hull.Model, hull.Radius), hull.Radius, s.Id);
         if (self)
         {
             var light = new OmniLight3D { LightColor = new Color(0.7f, 0.85f, 1f), LightEnergy = 0.5f, OmniRange = 14 };

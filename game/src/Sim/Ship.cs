@@ -107,6 +107,7 @@ public sealed class Ship
     public float[] Cooldowns;
     public float Thrust;                // main engine output 0..1.5 for visuals (above 1 = boosting)
     public float SideThrust;            // lateral thruster output -1..1 for visuals
+    public float RevThrust;             // reverse thruster output 0..1 for visuals
     public bool Boosting;
 
     public ShipInput Input;

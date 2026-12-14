@@ -283,6 +283,53 @@ public class FlowTests
 public class FlightTests
 {
     /// <summary>A player ship alone in open space, well away from stations, gates and rocks.</summary>
+    [Fact]
+    public void SnapshotCarriesEngineHeatAndHitWeapon()
+    {
+        var (w, p) = OpenSpace();
+        var s = p.Ship;
+        s.Heat = s.Stats.HeatCapacity * 0.5f;
+        s.RevThrust = 0.75f;
+        var sys = w.Systems[s.SystemId];
+        sys.Projectiles.Add(new Projectile { Id = 999, WeaponKind = 0, HeatFrac = 0.8f });
+        sys.Events.Add(new SimEvent { Kind = SimEventKind.HitHull, Weapon = 3 });
+        var back = SystemSnapshot.Deserialize(SystemSnapshot.Build(w, sys).Serialize());
+        var ss = back.Ships.Single(x => x.Id == s.Id);
+        Assert.InRange(ss.HeatFrac, 0.48f, 0.52f);
+        Assert.InRange(ss.RevThrust, 0.73f, 0.77f);
+        Assert.Equal("engine_s", Defs.Modules[ss.Engine - 1].Id);
+        Assert.InRange(back.Projectiles.Single(x => x.Id == 999).HeatFrac, 0.78f, 0.82f);
+        Assert.Equal(3, back.Events.Last().Weapon);
+    }
+
+    [Fact]
+    public void ShotsCarryShooterHeatAndHitsNameTheWeapon()
+    {
+        var (w, p) = OpenSpace();
+        var a = p.Ship;
+        var sys = w.Systems[a.SystemId];
+        a.Heat = a.Stats.HeatCapacity * 0.3f;
+        a.Input.Fire = true;
+        Combat.StepShip(w, a, World.FixedDt);
+        var shot = sys.Projectiles.First(x => x.OwnerShipId == a.Id);
+        Assert.InRange(shot.HeatFrac, 0.29f, 0.5f);
+
+        // A shot landing on a ship reports which weapon hit it.
+        w.ApplyDamage(a, 1, DamageType.Energy, -1, a.Pos, (byte)(shot.WeaponKind + 1));
+        Assert.Contains(sys.Events, e => (e.Kind == SimEventKind.HitShield || e.Kind == SimEventKind.HitHull) && e.Weapon == shot.WeaponKind + 1);
+    }
+
+    [Fact]
+    public void ReverseThrustShowsWhenBraking()
+    {
+        var (w, p) = OpenSpace();
+        p.Ship.Vel = p.Ship.Forward * 20;
+        p.Ship.Input.Throttle = 0;
+        Combat.StepShip(w, p.Ship, World.FixedDt);
+        Assert.True(p.Ship.RevThrust > 0.5f);
+        Assert.Equal(0, p.Ship.Thrust);
+    }
+
     static (World w, Player p) OpenSpace()
     {
         var w = World.Create(11);

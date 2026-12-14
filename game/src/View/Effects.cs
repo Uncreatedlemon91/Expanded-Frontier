@@ -6,7 +6,7 @@ namespace ExpandedFrontier.View;
 /// <summary>
 /// Weapon and combat effects (GDD §14.3): tracers and laser bolts with per-weapon signatures, muzzle flashes, laser impact
 /// flares, sparks and debris, shield ripples, layered explosions with lingering smoke, missile smoke, and engines (plume,
-/// core, flare, manoeuvring jets) coloured by engine module and showing boost and heat. CPU particles so they work on every renderer.
+/// core, flare, ribbon trail, manoeuvring jets) coloured by engine module and showing boost and heat. CPU particles so they work on every renderer.
 /// </summary>
 public static class Effects
 {
@@ -143,7 +143,7 @@ public static class Effects
 
     // ------------------------------------------------------------------ Shaders
 
-    static Shader _tracer, _plume, _shield, _ring, _flare;
+    static Shader _tracer, _plume, _shield, _ring, _flare, _ribbon;
 
     /// <summary>
     /// A laser bolt or tracer on a flat quad along local X (mesh spans -0.5..0.5, head at +X): a white-hot core inside a
@@ -213,8 +213,21 @@ void fragment() {
     float a = pow(k, mix(1.8, 1.2, boost)) * power * fl;
     float rim = pow(abs(dot(NORMAL, VIEW)), 1.5);
     vec3 hot = mix(color, vec3(1.0, 0.25, 0.08), heat * 0.85);
-    vec3 c = mix(hot, vec3(1.0), clamp(pow(k, 6.0) * 0.6 + boost * 0.3 * k, 0.0, 1.0));
-    ALBEDO = c * (a * streaks * (0.25 + 0.75 * rim) + dia * 1.6 * power) * (1.6 + boost * 0.6);
+    // Saturated all the way through: only a faint lift right at the nozzle. Kept below the point where the ACES
+    // tonemapper bleaches colour to white.
+    vec3 c = mix(hot, hot * 0.6 + vec3(0.4), clamp(pow(k, 10.0) * 0.25 + boost * 0.12 * k, 0.0, 1.0));
+    ALBEDO = c * (a * streaks * (0.25 + 0.75 * rim) + dia * 1.2 * power) * (1.0 + boost * 0.4);
+}" };
+
+    /// <summary>Engine ribbon trail: a soft-edged band across V, coloured and faded per vertex.</summary>
+    static Shader RibbonShader => _ribbon ??= new Shader { Code = @"
+shader_type spatial;
+render_mode unshaded, blend_add, cull_disabled, depth_draw_never, shadows_disabled;
+uniform float energy = 1.6;
+void fragment() {
+    float across = abs(UV.y * 2.0 - 1.0);
+    float glow = exp(-across * across * 3.5) * 0.65 + exp(-across * across * 22.0) * 0.55;
+    ALBEDO = COLOR.rgb * glow * COLOR.a * energy;
 }" };
 
     /// <summary>A camera-facing glow with an optional horizontal lens streak: nozzle flares, bolt coronas.</summary>
@@ -237,7 +250,7 @@ void fragment() {
     float glow = exp(-r2 * 5.0) + 0.6 * exp(-r2 * 40.0);
     float s = exp(-abs(p.y) * 28.0) * (1.0 - smoothstep(0.0, 1.0, abs(p.x))) * streak;
     float pl = 1.0 + pulse * 0.3 * sin((TIME + seed * 3.7) * 40.0);
-    vec3 c = mix(color, vec3(1.0), exp(-r2 * 30.0) * 0.7);
+    vec3 c = mix(color, vec3(1.0), exp(-r2 * 40.0) * 0.25);
     ALBEDO = c * (glow + s) * intensity * pl;
 }" };
 
@@ -565,9 +578,9 @@ void fragment() {
 
     public static EngineLook EngineLookFor(string engineId) => engineId switch
     {
-        "engine_s" => new(new Color(0.35f, 0.62f, 1f), new Color(0.82f, 0.93f, 1f), 1f, 1f),
-        "engine_racer" => new(new Color(1f, 0.26f, 0.6f), new Color(1f, 0.66f, 0.32f), 1.3f, 1.5f),
-        _ => new(new Color(0.55f, 0.6f, 0.72f), new Color(0.86f, 0.88f, 0.95f), 0.8f, 1f),
+        "engine_s" => new(new Color(0.2f, 0.5f, 1f), new Color(0.35f, 0.75f, 1f), 1f, 1f),
+        "engine_racer" => new(new Color(1f, 0.18f, 0.55f), new Color(1f, 0.5f, 0.2f), 1.3f, 1.5f),
+        _ => new(new Color(0.45f, 0.55f, 0.75f), new Color(0.6f, 0.72f, 0.9f), 0.8f, 1f),
     };
 
     /// <summary>Everything that makes up one ship's engines. Built once per ship visual, updated every frame.</summary>
@@ -578,9 +591,13 @@ void fragment() {
             public MeshInstance3D Outer, Core, Flare;
             public Vector3 Pos;
             public float R, Seed;
+            public MeshInstance3D Ribbon;
+            public ImmediateMesh RibbonMesh;
+            public readonly List<(Vector3 p, double t, Color c)> Points = new();   // newest first
+            public double LastSample = -1;
         }
         internal readonly List<Nozzle> Nozzles = new();
-        internal CpuParticles3D Trail;
+        internal Node3D Model;
         internal readonly CpuParticles3D[] Jets = new CpuParticles3D[4];   // left side, right side, nose left, nose right
         internal OmniLight3D Light;
         internal string EngineId;
@@ -621,7 +638,7 @@ void fragment() {
     /// </summary>
     public static EngineRig BuildEngine(Node3D model, Node3D root, IEnumerable<(Vector3 pos, float r)> nozzles, float radius, int seed)
     {
-        var rig = new EngineRig { Radius = radius };
+        var rig = new EngineRig { Radius = radius, Model = model };
         int n = 0;
         foreach (var (pos, r) in nozzles)
         {
@@ -632,11 +649,15 @@ void fragment() {
             model.AddChild(nz.Core);
             model.AddChild(nz.Flare);
             nz.Flare.Position = pos + new Vector3(-r * 0.4f, 0, 0);
+            nz.RibbonMesh = new ImmediateMesh();
+            nz.Ribbon = new MeshInstance3D
+            {
+                Mesh = nz.RibbonMesh, MaterialOverride = RibbonMat, TopLevel = true,
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            };
+            root.AddChild(nz.Ribbon);
             rig.Nozzles.Add(nz);
         }
-        rig.Trail = EngineTrail(Colors.White, radius);
-        root.AddChild(rig.Trail);
-        rig.Trail.Position = new Vector3(-radius * 0.95f, 0, 0);
 
         // Sim "right" is local +Z: thrusting right vents gas out of the left (-Z) flank, and braking vents from the nose.
         rig.Jets[0] = Jet(new Vector3(radius * 0.2f, 0, -radius * 0.55f), Vector3.Forward, radius);
@@ -661,8 +682,6 @@ void fragment() {
         {
             rig.EngineId = engineId;
             rig.Look = EngineLookFor(engineId);
-            var c = rig.Look.Outer;
-            rig.Trail.ColorRamp = Ramp((0, new Color(rig.Look.Core, 0.3f)), (0.3f, new Color(c, 0.18f)), (1, new Color(c, 0)));
         }
         var look = rig.Look;
         // Ease toward the targets so plumes swell and die smoothly rather than popping.
@@ -691,16 +710,15 @@ void fragment() {
             SetPlumeParams(nz.Core, look.Core, power * 1.3f, heat * 0.7f, boost, look.Flicker);
 
             nz.Flare.Scale = Vector3.One * r * (2f + 2.5f * th + 3.5f * boost);
-            nz.Flare.SetInstanceShaderParameter("color", look.Core.Lerp(hot, heat * 0.7f));
-            nz.Flare.SetInstanceShaderParameter("intensity", 0.2f + 0.5f * th + 0.8f * boost);
-            nz.Flare.SetInstanceShaderParameter("streak", boost);
+            nz.Flare.SetInstanceShaderParameter("color", look.Core.Lerp(look.Outer, 0.3f).Lerp(hot, heat * 0.7f));
+            nz.Flare.SetInstanceShaderParameter("intensity", 0.15f + 0.35f * th + 0.4f * boost);
+            nz.Flare.SetInstanceShaderParameter("streak", boost * 0.6f);
             nz.Flare.SetInstanceShaderParameter("pulse", 0.3f + 2f * heat);
-        }
 
-        rig.Trail.Emitting = th > 0.05f;
-        float trailScale = rig.Radius * (0.12f + th * 0.22f) * (1f + 0.5f * boost);
-        rig.Trail.ScaleAmountMin = trailScale * 0.8f;
-        rig.Trail.ScaleAmountMax = trailScale;
+            var ribbonColor = look.Outer.Lerp(look.Core, 0.25f).Lerp(hot, heat * 0.7f);
+            ribbonColor.A = 0.35f + 0.55f * Mathf.Min(th, 1f) + 0.35f * boost;
+            UpdateRibbon(nz, rig.Model.ToGlobal(nz.Pos), ribbonColor, time);
+        }
 
         rig.Jets[0].Emitting = side > 0.2f;
         rig.Jets[1].Emitting = side < -0.2f;
@@ -719,18 +737,54 @@ void fragment() {
         mi.SetInstanceShaderParameter("flicker", flicker);
     }
 
-    /// <summary>Faint exhaust wake left in space behind a ship.</summary>
-    public static CpuParticles3D EngineTrail(Color c, float radius)
+    const double RibbonLife = 2.2;          // seconds a ribbon point lasts
+    const double RibbonStep = 1.0 / 30.0;   // seconds between ribbon samples
+    const float RibbonJump = 30f;           // a jump this far between samples (warp, respawn) breaks the ribbon
+
+    static ShaderMaterial _ribbonMat;
+    static ShaderMaterial RibbonMat => _ribbonMat ??= new ShaderMaterial { Shader = RibbonShader };
+
+    /// <summary>
+    /// A long coloured ribbon tracing the nozzle's path through space: bright and wide at the ship, thinning and fading
+    /// behind it, and curving with every turn. Rebuilt each frame from recent samples, flat on the play plane.
+    /// </summary>
+    static void UpdateRibbon(EngineRig.Nozzle nz, Vector3 head, Color c, double time)
     {
-        return new CpuParticles3D
+        var pts = nz.Points;
+        if (pts.Count > 0 && pts[0].p.DistanceTo(head) > RibbonJump) pts.Clear();
+        if (time - nz.LastSample >= RibbonStep)
         {
-            Amount = 20, Lifetime = 0.5f, LocalCoords = false, Emitting = true,
-            Direction = Vector3.Left, Spread = 4, Gravity = Vector3.Zero,
-            InitialVelocityMin = 1, InitialVelocityMax = 2,
-            ScaleAmountMin = radius * 0.3f, ScaleAmountMax = radius * 0.4f,
-            ColorRamp = Ramp((0, new Color(c.Lerp(Colors.White, 0.2f), 0.25f)), (1, new Color(c, 0))),
-            Mesh = new QuadMesh { Size = Vector2.One, Material = Glow },
-            ScaleAmountCurve = Curve(1, 0.2f),
-        };
+            pts.Insert(0, (head, time, c));
+            nz.LastSample = time;
+        }
+        while (pts.Count > 0 && time - pts[^1].t > RibbonLife) pts.RemoveAt(pts.Count - 1);
+
+        var m = nz.RibbonMesh;
+        m.ClearSurfaces();
+        nz.Ribbon.GlobalTransform = Transform3D.Identity;
+        if (pts.Count < 2) return;
+
+        float width = nz.R * 2.8f;
+        int n = pts.Count + 1;
+        Vector3 P(int i) => i == 0 ? head : pts[i - 1].p;
+        var lastPerp = Vector3.Forward;
+        m.SurfaceBegin(Mesh.PrimitiveType.TriangleStrip);
+        for (int i = 0; i < n; i++)
+        {
+            var dir = P(Mathf.Max(i - 1, 0)) - P(Mathf.Min(i + 1, n - 1));
+            dir.Y = 0;
+            var perp = dir.LengthSquared() > 1e-6f ? new Vector3(-dir.Z, 0, dir.X).Normalized() : lastPerp;
+            lastPerp = perp;
+            double t = i == 0 ? time : pts[i - 1].t;
+            var col = i == 0 ? c : pts[i - 1].c;
+            float age = Mathf.Clamp((float)((time - t) / RibbonLife), 0f, 1f);
+            float w = width * (1f - 0.65f * age) * 0.5f;
+            col.A *= Mathf.Pow(1f - age, 1.6f);
+            var p = P(i);
+            p.Y = head.Y - 0.05f;
+            m.SurfaceSetColor(col); m.SurfaceSetUV(new Vector2(age, 0)); m.SurfaceAddVertex(p + perp * w);
+            m.SurfaceSetColor(col); m.SurfaceSetUV(new Vector2(age, 1)); m.SurfaceAddVertex(p - perp * w);
+        }
+        m.SurfaceEnd();
     }
 }

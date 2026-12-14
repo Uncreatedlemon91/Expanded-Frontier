@@ -32,7 +32,15 @@ public partial class GameView : Node3D
 
     readonly List<SystemSnapshot> _snaps = new();
     readonly Dictionary<int, ShipVisual> _ships = new();
-    readonly Dictionary<int, MeshInstance3D> _projectiles = new();
+    readonly Dictionary<int, ProjVisual> _projectiles = new();
+
+    sealed class ProjVisual
+    {
+        public Node3D Node;
+        public string Module;
+        public Vector3 Origin;
+        public Vector3 Last;
+    }
     readonly HashSet<int> _seenProjectiles = new();
     readonly List<Node3D> _spinners = new();
     Node3D _systemRoot, _fx;
@@ -53,6 +61,8 @@ public partial class GameView : Node3D
         public Node3D Root;
         public Node3D Model;
         public CpuParticles3D Trail;
+        public readonly List<(MeshInstance3D mesh, Vector3 nozzle)> Plumes = new();
+        public float Thrust;
         public byte Hull;
         public float Radius;
     }
@@ -210,11 +220,11 @@ void fragment() {
                 audio?.Play3D(e.Size > 3 ? "explosion_large" : (e.ShipId % 2 == 0 ? "explosion_medium" : "explosion_small"), pos, 2, 1, 0.02f);
                 break;
             case SimEventKind.HitShield:
-                Effects.Hit(_fx, pos, true);
+                Effects.ShieldHit(_fx, pos, _ships.TryGetValue(e.ShipId, out var sv) ? sv.Root : null, sv?.Radius ?? 2f);
                 audio?.Play3D(e.ShipId % 2 == 0 ? "hit_shield_a" : "hit_shield_b", pos, -8, 1, 0.08f);
                 break;
             case SimEventKind.HitHull:
-                Effects.Hit(_fx, pos, false);
+                Effects.HullHit(_fx, pos);
                 audio?.Play3D(e.ShipId % 2 == 0 ? "hit_hull_a" : "hit_hull_b", pos, -6, 1, 0.08f);
                 break;
             case SimEventKind.JumpIn:
@@ -236,7 +246,7 @@ void fragment() {
     {
         _systemRoot?.QueueFree();
         foreach (var v in _ships.Values) v.Root.QueueFree();
-        foreach (var p in _projectiles.Values) p.QueueFree();
+        foreach (var p in _projectiles.Values) p.Node.QueueFree();
         foreach (var c in _fx.GetChildren()) c.QueueFree();
         _ships.Clear(); _projectiles.Clear(); _seenProjectiles.Clear(); _snaps.Clear(); _spinners.Clear();
         _haveOffset = false;
@@ -432,6 +442,9 @@ void fragment() {
             float trailScale = vis.Radius * (0.12f + sb.Thrust * 0.22f);
             vis.Trail.ScaleAmountMin = trailScale * 0.8f;
             vis.Trail.ScaleAmountMax = trailScale;
+            // Plumes ease toward the throttle so they swell and die smoothly rather than popping.
+            vis.Thrust = Mathf.Lerp(vis.Thrust, Mathf.Max(0, sb.Thrust), 1f - Mathf.Exp(-(float)delta * 8f));
+            foreach (var (mesh, nozzle) in vis.Plumes) Effects.SetPlume(mesh, nozzle, vis.Thrust);
             vis.Root.Visible = !(sb.WarpIn && ((int)(_clock * 20) % 2 == 0));
             VisibleShips.Add((sb, pos));
         }
@@ -447,21 +460,33 @@ void fragment() {
         foreach (var p in newest.Projectiles)
         {
             live.Add(p.Id);
-            if (!_projectiles.TryGetValue(p.Id, out var mi))
-            {
-                mi = MakeProjectile(p.Kind);
-                AddChild(mi);
-                _projectiles[p.Id] = mi;
-                if (_seenProjectiles.Add(p.Id)) PlayFireSound(p);
-            }
             var pos = Assets.To3(p.Pos + p.Vel * pdt, 0.6f);
-            mi.Position = pos;
             var v = Assets.To3(p.Vel);
-            if (v.LengthSquared() > 0.01f) mi.Rotation = new Vector3(0, -Mathf.Atan2(v.Z, v.X), 0);
+            if (!_projectiles.TryGetValue(p.Id, out var pv))
+            {
+                string module = p.Kind < Defs.Modules.Length ? Defs.Modules[p.Kind].Id : "";
+                pv = new ProjVisual { Node = Effects.Tracer(module), Module = module, Origin = pos };
+                AddChild(pv.Node);
+                _projectiles[p.Id] = pv;
+                if (_seenProjectiles.Add(p.Id))
+                {
+                    PlayFireSound(p);
+                    // Shots are first seen a tick after firing: put the flash back at the muzzle.
+                    pv.Origin = Assets.To3(p.Pos - p.Vel * (1f / 30f), 0.6f);
+                    Effects.MuzzleFlash(_fx, pv.Origin, v.Normalized(), Assets.WeaponColor(p.Kind));
+                }
+            }
+            pv.Node.Position = pos;
+            pv.Last = pos;
+            if (v.LengthSquared() > 0.01f) pv.Node.Rotation = new Vector3(0, -Mathf.Atan2(v.Z, v.X), 0);
+            Effects.SetTracer(pv.Node, pv.Module, pos.DistanceTo(pv.Origin));
         }
         foreach (var id in _projectiles.Keys.Where(id => !live.Contains(id)).ToList())
         {
-            _projectiles[id].QueueFree();
+            var pv = _projectiles[id];
+            if (pv.Module == "railgun") Effects.IonTrail(_fx, pv.Origin, pv.Last);
+            Effects.ReleaseSmoke(pv.Node, _fx);
+            pv.Node.QueueFree();
             _projectiles.Remove(id);
         }
         if (_seenProjectiles.Count > 4000) _seenProjectiles.Clear();
@@ -483,6 +508,14 @@ void fragment() {
         v.Trail = Effects.EngineTrail(color, hull.Radius);
         v.Root.AddChild(v.Trail);
         v.Trail.Position = new Vector3(-hull.Radius * 0.95f, 0, 0);
+        var glow = color.Lerp(Colors.White, 0.35f);
+        foreach (var (nozzle, r) in Nozzles(hull.Model, hull.Radius))
+        {
+            var plume = Effects.Plume(glow, r);
+            v.Model.AddChild(plume);
+            v.Plumes.Add((plume, nozzle));
+            Effects.SetPlume(plume, nozzle, 0);
+        }
         if (self)
         {
             var light = new OmniLight3D { LightColor = new Color(0.7f, 0.85f, 1f), LightEnergy = 0.5f, OmniRange = 14 };
@@ -494,19 +527,16 @@ void fragment() {
         return v;
     }
 
-    MeshInstance3D MakeProjectile(byte kind)
+    /// <summary>Engine nozzle positions (model space) and plume radii, matching tools/blender/build_models.py.</summary>
+    static IEnumerable<(Vector3 pos, float r)> Nozzles(string model, float radius) => model switch
     {
-        var c = Assets.WeaponColor(kind);
-        var m = kind < Defs.Modules.Length ? Defs.Modules[kind] : null;
-        float len = m == null ? 1.5f : Mathf.Clamp(m.ProjectileSpeed / 70f, 1.2f, 3.8f);
-        float width = m != null && (m.Size == SlotSize.M || m.Homing) ? 0.5f : 0.3f;
-        return new MeshInstance3D
-        {
-            Mesh = new BoxMesh { Size = new Vector3(len, width, width) },
-            MaterialOverride = Assets.Glow(c, 3.5f),
-            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-        };
-    }
+        "sparrow" => new[] { (new Vector3(-2.05f, 0, 0), 0.38f) },
+        "mule" => new[] { (new Vector3(-4.47f, 0, 0.6f), 0.42f), (new Vector3(-4.47f, 0, -0.6f), 0.42f) },
+        "wasp" => new[] { (new Vector3(-1.88f, 0, 0.35f), 0.22f), (new Vector3(-1.88f, 0, -0.35f), 0.22f) },
+        "lancer" => new[] { (new Vector3(-2.28f, -0.1f, 1.35f), 0.3f), (new Vector3(-2.28f, -0.1f, -1.35f), 0.3f) },
+        "corsair" => new[] { (new Vector3(-3.62f, 0, 0.6f), 0.36f), (new Vector3(-3.62f, 0, -0.6f), 0.36f), (new Vector3(-3.62f, 0.35f, 0), 0.3f) },
+        _ => new[] { (new Vector3(-radius * 0.95f, 0, 0), radius * 0.15f) },
+    };
 
     void PlayFireSound(ProjectileSnap p)
     {
